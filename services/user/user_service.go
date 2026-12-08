@@ -6,8 +6,6 @@ import (
 	"strings"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
 )
@@ -41,43 +39,18 @@ type Repository interface {
 	GetUsersForExport(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
-// * UserService interface defines the contract for user business operations
-type UserService interface {
-	// * MUTATION
-	CreateUser(ctx context.Context, payload *domain.CreateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
-	BulkCreateUsers(ctx context.Context, payload *domain.BulkCreateUsersPayload) (domain.BulkCreateUsersResponse, error)
-	UpdateUser(ctx context.Context, userId string, payload *domain.UpdateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
-	DeleteUser(ctx context.Context, userId string) error
-	BulkDeleteUsers(ctx context.Context, payload *domain.BulkDeleteUsersPayload) (domain.BulkDeleteUsersResponse, error)
-	ChangePassword(ctx context.Context, userId string, payload *domain.ChangePasswordPayload) error
-	ChangeCurrentUserPassword(ctx context.Context, currentUserId string, payload *domain.ChangePasswordPayload) error
-
-	// * QUERY
-	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, int64, error)
-	GetUsersCursor(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, error)
-	GetUserById(ctx context.Context, userId string) (domain.UserResponse, error)
-	GetUserByName(ctx context.Context, name string) (domain.UserResponse, error)
-	GetUserByEmail(ctx context.Context, email string) (domain.UserResponse, error)
-	CheckUserExists(ctx context.Context, userId string) (bool, error)
-	CheckNameExists(ctx context.Context, name string) (bool, error)
-	CheckEmailExists(ctx context.Context, email string) (bool, error)
-	CountUsers(ctx context.Context, params domain.UserParams) (int64, error)
-	GetUserStatistics(ctx context.Context) (domain.UserStatisticsResponse, error)
-	GetUserPersonalStatistics(ctx context.Context, userId string) (domain.UserPersonalStatisticsResponse, error)
-
-	// * Export
-	ExportUserList(ctx context.Context, payload domain.ExportUserListPayload, params domain.UserParams, langCode string) ([]byte, string, error)
+// * FileStorage uploads and deletes avatars (implemented by internal/client/cloudinary)
+type FileStorage interface {
+	UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error)
+	DeleteFile(ctx context.Context, publicID string) error
 }
 
 type Service struct {
 	Repo             Repository
-	CloudinaryClient *cloudinary.Client
+	CloudinaryClient FileStorage
 }
 
-// * Ensure Service implements UserService interface
-var _ UserService = (*Service)(nil)
-
-func NewService(r Repository, cloudinaryClient *cloudinary.Client) UserService {
+func NewService(r Repository, cloudinaryClient FileStorage) *Service {
 	return &Service{
 		Repo:             r,
 		CloudinaryClient: cloudinaryClient,
@@ -95,13 +68,13 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 	if nameExists, err := s.Repo.CheckNameExists(ctx, payload.Name); err != nil {
 		return domain.UserResponse{}, err
 	} else if nameExists {
-		return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserNameExistsKey)
+		return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserNameExistsKey)
 	}
 
 	if emailExists, err := s.Repo.CheckEmailExists(ctx, payload.Email); err != nil {
 		return domain.UserResponse{}, err
 	} else if emailExists {
-		return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserEmailExistsKey)
+		return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserEmailExistsKey)
 	}
 
 	// Set default language if not provided
@@ -117,7 +90,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 		if s.CloudinaryClient != nil {
 			// Generate temporary user ID for avatar naming
 			tempUserID := "temp-" + ulid.Make().String()
-			uploadConfig := cloudinary.GetAvatarUploadConfig()
+			uploadConfig := domain.GetAvatarUploadConfig()
 			publicID := "user-" + tempUserID + "-avatar"
 			uploadConfig.PublicID = &publicID
 
@@ -129,7 +102,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 			}
 			avatarURL = &uploadResult.SecureURL
 		} else {
-			return domain.UserResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.UserResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.AvatarURL != nil {
 		// Use provided avatar URL from JSON/form data
@@ -164,7 +137,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 	// * Update avatar public ID with actual user ID if file was uploaded
 	if avatarFile != nil && s.CloudinaryClient != nil && avatarURL != nil {
 		// Re-upload with correct public ID
-		uploadConfig := cloudinary.GetAvatarUploadConfig()
+		uploadConfig := domain.GetAvatarUploadConfig()
 		finalPublicID := "user-" + createdUser.ID + "-avatar"
 		uploadConfig.PublicID = &finalPublicID
 
@@ -180,7 +153,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&createdUser), nil
+	return domain.UserToResponse(&createdUser), nil
 }
 
 func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreateUsersPayload) (domain.BulkCreateUsersResponse, error) {
@@ -209,7 +182,7 @@ func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreat
 			return domain.BulkCreateUsersResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(utils.ErrUserNameExistsKey)
+			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(domain.ErrUserNameExistsKey)
 		}
 	}
 
@@ -219,7 +192,7 @@ func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreat
 			return domain.BulkCreateUsersResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(utils.ErrUserEmailExistsKey)
+			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(domain.ErrUserEmailExistsKey)
 		}
 	}
 
@@ -259,7 +232,7 @@ func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreat
 	}
 
 	response := domain.BulkCreateUsersResponse{
-		Users: mapper.UsersToResponses(createdUsers),
+		Users: domain.UsersToResponses(createdUsers),
 	}
 
 	return response, nil
@@ -277,7 +250,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 		if nameExists, err := s.Repo.CheckNameExistsExcluding(ctx, *payload.Name, userId); err != nil {
 			return domain.UserResponse{}, err
 		} else if nameExists {
-			return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserNameExistsKey)
+			return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserNameExistsKey)
 		}
 	}
 
@@ -285,7 +258,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 		if emailExists, err := s.Repo.CheckEmailExistsExcluding(ctx, *payload.Email, userId); err != nil {
 			return domain.UserResponse{}, err
 		} else if emailExists {
-			return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserEmailExistsKey)
+			return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserEmailExistsKey)
 		}
 	}
 
@@ -296,7 +269,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 	if avatarFile != nil {
 		// Upload new avatar file
 		if s.CloudinaryClient != nil {
-			uploadConfig := cloudinary.GetAvatarUploadConfig()
+			uploadConfig := domain.GetAvatarUploadConfig()
 			publicID := "user-" + userId + "-avatar"
 			uploadConfig.PublicID = &publicID
 
@@ -311,7 +284,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 			payload.AvatarURL = &uploadResult.SecureURL
 			// Note: Cloudinary will automatically overwrite old avatar due to same public ID
 		} else {
-			return domain.UserResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.UserResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.AvatarURL != nil {
 		// Handle avatar URL changes from JSON/form data
@@ -339,7 +312,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&updatedUser), nil
+	return domain.UserToResponse(&updatedUser), nil
 }
 
 func (s *Service) DeleteUser(ctx context.Context, userId string) error {
@@ -402,7 +375,7 @@ func (s *Service) ChangeCurrentUserPassword(ctx context.Context, currentUserId s
 
 	// Verify old password matches
 	if !utils.CheckPasswordHash(payload.OldPassword, existingUser.PasswordHash) {
-		return domain.ErrBadRequestWithKey(utils.ErrInvalidOldPasswordKey)
+		return domain.ErrBadRequestWithKey(domain.ErrInvalidOldPasswordKey)
 	}
 
 	// Hash new password
@@ -433,7 +406,7 @@ func (s *Service) GetUsersPaginated(ctx context.Context, params domain.UserParam
 	}
 
 	// * Convert to UserResponse using mapper
-	userResponses := mapper.UsersToResponses(users)
+	userResponses := domain.UsersToResponses(users)
 
 	return userResponses, count, nil
 }
@@ -445,7 +418,7 @@ func (s *Service) GetUsersCursor(ctx context.Context, params domain.UserParams) 
 	}
 
 	// * Convert to UserResponse using mapper
-	userResponses := mapper.UsersToResponses(users)
+	userResponses := domain.UsersToResponses(users)
 
 	return userResponses, nil
 }
@@ -457,7 +430,7 @@ func (s *Service) GetUserById(ctx context.Context, userId string) (domain.UserRe
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&user), nil
+	return domain.UserToResponse(&user), nil
 }
 
 func (s *Service) GetUserByName(ctx context.Context, name string) (domain.UserResponse, error) {
@@ -467,7 +440,7 @@ func (s *Service) GetUserByName(ctx context.Context, name string) (domain.UserRe
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&user), nil
+	return domain.UserToResponse(&user), nil
 }
 
 func (s *Service) GetUserByEmail(ctx context.Context, email string) (domain.UserResponse, error) {
@@ -477,7 +450,7 @@ func (s *Service) GetUserByEmail(ctx context.Context, email string) (domain.User
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&user), nil
+	return domain.UserToResponse(&user), nil
 }
 
 func (s *Service) CheckUserExists(ctx context.Context, userId string) (bool, error) {
@@ -519,7 +492,7 @@ func (s *Service) GetUserStatistics(ctx context.Context) (domain.UserStatisticsR
 	}
 
 	// Convert to UserStatisticsResponse using mapper
-	return mapper.StatisticsToResponse(&stats), nil
+	return domain.StatisticsToResponse(&stats), nil
 }
 
 func (s *Service) GetUserPersonalStatistics(ctx context.Context, userId string) (domain.UserPersonalStatisticsResponse, error) {
@@ -541,5 +514,5 @@ func (s *Service) GetUserPersonalStatistics(ctx context.Context, userId string) 
 	stats.Role = user.Role
 
 	// Convert to response using mapper
-	return mapper.PersonalStatisticsToResponse(&stats), nil
+	return domain.PersonalStatisticsToResponse(&stats), nil
 }

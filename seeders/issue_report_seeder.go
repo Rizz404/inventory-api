@@ -13,11 +13,11 @@ import (
 
 // IssueReportSeeder handles issue report data seeding
 type IssueReportSeeder struct {
-	issueReportService issue_report.IssueReportService
+	issueReportService *issue_report.Service
 }
 
 // NewIssueReportSeeder creates a new issue report seeder
-func NewIssueReportSeeder(issueReportService issue_report.IssueReportService) *IssueReportSeeder {
+func NewIssueReportSeeder(issueReportService *issue_report.Service) *IssueReportSeeder {
 	return &IssueReportSeeder{
 		issueReportService: issueReportService,
 	}

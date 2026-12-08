@@ -1,21 +1,40 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/location"
 	"github.com/gofiber/fiber/v2"
 )
 
-type LocationHandler struct {
-	Service location.LocationService
+// * LocationService interface defines the contract for location business operations
+type LocationService interface {
+	// * MUTATION
+	CreateLocation(ctx context.Context, payload *domain.CreateLocationPayload) (domain.LocationResponse, error)
+	BulkCreateLocations(ctx context.Context, payload *domain.BulkCreateLocationsPayload) (domain.BulkCreateLocationsResponse, error)
+	UpdateLocation(ctx context.Context, locationId string, payload *domain.UpdateLocationPayload, langCode string) (domain.LocationResponse, error)
+	DeleteLocation(ctx context.Context, locationId string) error
+	BulkDeleteLocations(ctx context.Context, payload *domain.BulkDeleteLocationsPayload) (domain.BulkDeleteLocationsResponse, error)
+
+	// * QUERY
+	GetLocationsPaginated(ctx context.Context, params domain.LocationParams, langCode string) ([]domain.LocationResponse, int64, error)
+	GetLocationsCursor(ctx context.Context, params domain.LocationParams, langCode string) ([]domain.LocationResponse, error)
+	GetLocationById(ctx context.Context, locationId string, langCode string) (domain.LocationResponse, error)
+	GetLocationByCode(ctx context.Context, locationCode string, langCode string) (domain.LocationResponse, error)
+	CheckLocationExists(ctx context.Context, locationId string) (bool, error)
+	CheckLocationCodeExists(ctx context.Context, locationCode string) (bool, error)
+	CountLocations(ctx context.Context, params domain.LocationParams) (int64, error)
+	GetLocationStatistics(ctx context.Context) (domain.LocationStatisticsResponse, error)
 }
 
-func NewLocationHandler(app fiber.Router, s location.LocationService) {
+type LocationHandler struct {
+	Service LocationService
+}
+
+func NewLocationHandler(app fiber.Router, s LocationService) {
 	handler := &LocationHandler{
 		Service: s,
 	}
@@ -101,7 +120,7 @@ func (h *LocationHandler) BulkCreateLocations(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessLocationsBulkCreatedKey, locations)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessLocationsBulkCreatedKey, locations)
 }
 
 func (h *LocationHandler) CreateLocation(c *fiber.Ctx) error {
@@ -115,13 +134,13 @@ func (h *LocationHandler) CreateLocation(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessLocationCreatedKey, location)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessLocationCreatedKey, location)
 }
 
 func (h *LocationHandler) UpdateLocation(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrLocationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrLocationIDRequiredKey))
 	}
 
 	var payload domain.UpdateLocationPayload
@@ -137,13 +156,13 @@ func (h *LocationHandler) UpdateLocation(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationUpdatedKey, location)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationUpdatedKey, location)
 }
 
 func (h *LocationHandler) DeleteLocation(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrLocationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrLocationIDRequiredKey))
 	}
 
 	err := h.Service.DeleteLocation(c.Context(), id)
@@ -151,7 +170,7 @@ func (h *LocationHandler) DeleteLocation(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationDeletedKey, nil)
 }
 
 func (h *LocationHandler) BulkDeleteLocations(c *fiber.Ctx) error {
@@ -165,7 +184,7 @@ func (h *LocationHandler) BulkDeleteLocations(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationsBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationsBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -187,7 +206,7 @@ func (h *LocationHandler) GetLocationsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessLocationRetrievedKey, locations, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessLocationRetrievedKey, locations, int(total), limit, (offset/limit)+1)
 }
 
 func (h *LocationHandler) GetLocationsCursor(c *fiber.Ctx) error {
@@ -214,13 +233,13 @@ func (h *LocationHandler) GetLocationsCursor(c *fiber.Ctx) error {
 		nextCursor = locations[len(locations)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessLocationRetrievedKey, locations, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessLocationRetrievedKey, locations, nextCursor, hasNextPage, limit)
 }
 
 func (h *LocationHandler) GetLocationById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrLocationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrLocationIDRequiredKey))
 	}
 
 	// * Get language from headers
@@ -231,13 +250,13 @@ func (h *LocationHandler) GetLocationById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationRetrievedKey, location)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationRetrievedKey, location)
 }
 
 func (h *LocationHandler) GetLocationByCode(c *fiber.Ctx) error {
 	code := c.Params("code")
 	if code == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrLocationCodeRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrLocationCodeRequiredKey))
 	}
 
 	// * Get language from headers
@@ -248,13 +267,13 @@ func (h *LocationHandler) GetLocationByCode(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationRetrievedByCodeKey, location)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationRetrievedByCodeKey, location)
 }
 
 func (h *LocationHandler) CheckLocationExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrLocationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrLocationIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckLocationExists(c.Context(), id)
@@ -262,13 +281,13 @@ func (h *LocationHandler) CheckLocationExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *LocationHandler) CheckLocationCodeExists(c *fiber.Ctx) error {
 	code := c.Params("code")
 	if code == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrLocationCodeRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrLocationCodeRequiredKey))
 	}
 
 	exists, err := h.Service.CheckLocationCodeExists(c.Context(), code)
@@ -276,7 +295,7 @@ func (h *LocationHandler) CheckLocationCodeExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationCodeExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationCodeExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *LocationHandler) CountLocations(c *fiber.Ctx) error {
@@ -290,7 +309,7 @@ func (h *LocationHandler) CountLocations(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationCountedKey, count)
 }
 
 func (h *LocationHandler) GetLocationStatistics(c *fiber.Ctx) error {
@@ -299,5 +318,5 @@ func (h *LocationHandler) GetLocationStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLocationStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLocationStatisticsRetrievedKey, stats)
 }

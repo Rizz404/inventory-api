@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -34,7 +32,7 @@ func (s *Service) ExportScanLogList(ctx context.Context, payload domain.ExportSc
 	}
 
 	// Convert to responses
-	logResponses := mapper.ScanLogsToListResponses(logs)
+	logResponses := domain.ScanLogsToListResponses(logs)
 
 	switch payload.Format {
 	case domain.ExportFormatPDF:
@@ -84,15 +82,15 @@ func (s *Service) exportScanLogListToPDF(logs []domain.ScanLogListResponse, lang
 	pdf.SetFont("noto-regular", "", 10)
 
 	// Localized text
-	reportTitle := utils.GetLocalizedMessage(utils.PDFScanLogReportKey, langCode)
-	generatedOnText := utils.GetLocalizedMessage(utils.PDFAssetGeneratedOnKey, langCode)
-	totalLogsText := utils.GetLocalizedMessage(utils.PDFScanLogTotalKey, langCode)
-	scannedValueText := utils.GetLocalizedMessage(utils.PDFScanLogScannedValueKey, langCode)
-	scanMethodText := utils.GetLocalizedMessage(utils.PDFScanLogMethodKey, langCode)
-	scanTimestampText := utils.GetLocalizedMessage(utils.PDFScanLogTimestampKey, langCode)
-	scanResultText := utils.GetLocalizedMessage(utils.PDFScanLogResultKey, langCode)
-	scannedByText := utils.GetLocalizedMessage(utils.PDFScanLogScannedByKey, langCode)
-	coordinatesText := utils.GetLocalizedMessage(utils.PDFScanLogCoordinatesKey, langCode)
+	reportTitle := domain.GetLocalizedMessage(domain.PDFScanLogReportKey, langCode)
+	generatedOnText := domain.GetLocalizedMessage(domain.PDFAssetGeneratedOnKey, langCode)
+	totalLogsText := domain.GetLocalizedMessage(domain.PDFScanLogTotalKey, langCode)
+	scannedValueText := domain.GetLocalizedMessage(domain.PDFScanLogScannedValueKey, langCode)
+	scanMethodText := domain.GetLocalizedMessage(domain.PDFScanLogMethodKey, langCode)
+	scanTimestampText := domain.GetLocalizedMessage(domain.PDFScanLogTimestampKey, langCode)
+	scanResultText := domain.GetLocalizedMessage(domain.PDFScanLogResultKey, langCode)
+	scannedByText := domain.GetLocalizedMessage(domain.PDFScanLogScannedByKey, langCode)
+	coordinatesText := domain.GetLocalizedMessage(domain.PDFScanLogCoordinatesKey, langCode)
 
 	marginLeft := 30.0
 	marginTop := 50.0

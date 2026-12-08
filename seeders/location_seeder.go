@@ -13,11 +13,11 @@ import (
 
 // LocationSeeder handles location data seeding
 type LocationSeeder struct {
-	locationService location.LocationService
+	locationService *location.Service
 }
 
 // NewLocationSeeder creates a new location seeder
-func NewLocationSeeder(locationService location.LocationService) *LocationSeeder {
+func NewLocationSeeder(locationService *location.Service) *LocationSeeder {
 	return &LocationSeeder{
 		locationService: locationService,
 	}

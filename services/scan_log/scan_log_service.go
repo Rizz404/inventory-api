@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 )
 
 // * Repository interface defines the contract for scan log data operations
@@ -28,34 +27,11 @@ type Repository interface {
 	GetScanLogsForExport(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLog, error)
 }
 
-// * ScanLogService interface defines the contract for scan log business operations
-type ScanLogService interface {
-	// * MUTATION
-	CreateScanLog(ctx context.Context, payload *domain.CreateScanLogPayload, scannedBy string) (domain.ScanLogResponse, error)
-	DeleteScanLog(ctx context.Context, scanLogId string) error
-	BulkCreateScanLogs(ctx context.Context, payload *domain.BulkCreateScanLogsPayload, scannedBy string) (domain.BulkCreateScanLogsResponse, error)
-	BulkDeleteScanLogs(ctx context.Context, payload *domain.BulkDeleteScanLogsPayload) (domain.BulkDeleteScanLogsResponse, error)
-
-	// * QUERY
-	GetScanLogsPaginated(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLogResponse, int64, error)
-	GetScanLogsCursor(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
-	GetScanLogById(ctx context.Context, scanLogId string) (domain.ScanLogResponse, error)
-	GetScanLogsByAssetId(ctx context.Context, assetId string, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
-	GetScanLogsByUserId(ctx context.Context, userId string, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
-	CheckScanLogExists(ctx context.Context, scanLogId string) (bool, error)
-	CountScanLogs(ctx context.Context, params domain.ScanLogParams) (int64, error)
-	GetScanLogStatistics(ctx context.Context) (domain.ScanLogStatisticsResponse, error)
-	ExportScanLogList(ctx context.Context, payload domain.ExportScanLogListPayload, params domain.ScanLogParams, langCode string) ([]byte, string, error)
-}
-
 type Service struct {
 	Repo Repository
 }
 
-// * Ensure Service implements ScanLogService interface
-var _ ScanLogService = (*Service)(nil)
-
-func NewService(r Repository) ScanLogService {
+func NewService(r Repository) *Service {
 	return &Service{
 		Repo: r,
 	}
@@ -65,11 +41,11 @@ func NewService(r Repository) ScanLogService {
 func (s *Service) CreateScanLog(ctx context.Context, payload *domain.CreateScanLogPayload, scannedBy string) (domain.ScanLogResponse, error) {
 	// * Prepare domain scan log
 	newScanLog := domain.ScanLog{
-		AssetID:         payload.AssetID,
-		ScannedValue:    payload.ScannedValue,
-		ScanMethod:      payload.ScanMethod,
-		ScannedBy:       scannedBy,
-		ScanTimestamp:   time.Now().UTC(),
+		AssetID:       payload.AssetID,
+		ScannedValue:  payload.ScannedValue,
+		ScanMethod:    payload.ScanMethod,
+		ScannedBy:     scannedBy,
+		ScanTimestamp: time.Now().UTC(),
 	}
 
 	createdScanLog, err := s.Repo.CreateScanLog(ctx, &newScanLog)
@@ -78,7 +54,7 @@ func (s *Service) CreateScanLog(ctx context.Context, payload *domain.CreateScanL
 	}
 
 	// * Convert to ScanLogResponse using mapper
-	return mapper.ScanLogToResponse(&createdScanLog), nil
+	return domain.ScanLogToResponse(&createdScanLog), nil
 }
 
 func (s *Service) BulkCreateScanLogs(ctx context.Context, payload *domain.BulkCreateScanLogsPayload, scannedBy string) (domain.BulkCreateScanLogsResponse, error) {
@@ -109,7 +85,7 @@ func (s *Service) BulkCreateScanLogs(ctx context.Context, payload *domain.BulkCr
 
 	// * Convert to responses
 	response := domain.BulkCreateScanLogsResponse{
-		ScanLogs: mapper.ScanLogsToResponses(created),
+		ScanLogs: domain.ScanLogsToResponses(created),
 	}
 	return response, nil
 }
@@ -166,7 +142,7 @@ func (s *Service) GetScanLogsPaginated(ctx context.Context, params domain.ScanLo
 	}
 
 	// * Convert to ScanLogResponse using mapper
-	scanLogResponses := mapper.ScanLogsToResponses(scanLogs)
+	scanLogResponses := domain.ScanLogsToResponses(scanLogs)
 
 	return scanLogResponses, count, nil
 }
@@ -178,7 +154,7 @@ func (s *Service) GetScanLogsCursor(ctx context.Context, params domain.ScanLogPa
 	}
 
 	// * Convert to ScanLogResponse using mapper
-	scanLogResponses := mapper.ScanLogsToResponses(scanLogs)
+	scanLogResponses := domain.ScanLogsToResponses(scanLogs)
 
 	return scanLogResponses, nil
 }
@@ -190,7 +166,7 @@ func (s *Service) GetScanLogById(ctx context.Context, scanLogId string) (domain.
 	}
 
 	// * Convert to ScanLogResponse using mapper
-	return mapper.ScanLogToResponse(&scanLog), nil
+	return domain.ScanLogToResponse(&scanLog), nil
 }
 
 func (s *Service) GetScanLogsByAssetId(ctx context.Context, assetId string, params domain.ScanLogParams) ([]domain.ScanLogResponse, error) {
@@ -200,7 +176,7 @@ func (s *Service) GetScanLogsByAssetId(ctx context.Context, assetId string, para
 	}
 
 	// * Convert to ScanLogResponse using mapper
-	scanLogResponses := mapper.ScanLogsToResponses(scanLogs)
+	scanLogResponses := domain.ScanLogsToResponses(scanLogs)
 
 	return scanLogResponses, nil
 }
@@ -212,7 +188,7 @@ func (s *Service) GetScanLogsByUserId(ctx context.Context, userId string, params
 	}
 
 	// * Convert to ScanLogResponse using mapper
-	scanLogResponses := mapper.ScanLogsToResponses(scanLogs)
+	scanLogResponses := domain.ScanLogsToResponses(scanLogs)
 
 	return scanLogResponses, nil
 }
@@ -240,5 +216,5 @@ func (s *Service) GetScanLogStatistics(ctx context.Context) (domain.ScanLogStati
 	}
 
 	// Convert to ScanLogStatisticsResponse using mapper
-	return mapper.ScanLogStatisticsToResponse(&stats), nil
+	return domain.ScanLogStatisticsToResponse(&stats), nil
 }

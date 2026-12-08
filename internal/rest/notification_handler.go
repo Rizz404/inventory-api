@@ -1,21 +1,39 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/notification"
 	"github.com/gofiber/fiber/v2"
 )
 
-type NotificationHandler struct {
-	Service notification.NotificationService
+// * NotificationService interface defines the contract for notification business operations
+type NotificationService interface {
+	// * MUTATION
+	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
+	UpdateNotification(ctx context.Context, notificationId string, payload *domain.UpdateNotificationPayload, langCode string) (domain.NotificationResponse, error)
+	DeleteNotification(ctx context.Context, notificationId string) error
+	BulkCreateNotifications(ctx context.Context, payload *domain.BulkCreateNotificationsPayload) (domain.BulkCreateNotificationsResponse, error)
+	BulkDeleteNotifications(ctx context.Context, payload *domain.BulkDeleteNotificationsPayload) (domain.BulkDeleteNotificationsResponse, error)
+	MarkNotifications(ctx context.Context, userId string, notificationIds []string, isRead bool) error
+
+	// * QUERY
+	GetNotificationsPaginated(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, int64, error)
+	GetNotificationsCursor(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, error)
+	GetNotificationById(ctx context.Context, notificationId string, langCode string) (domain.NotificationResponse, error)
+	CheckNotificationExists(ctx context.Context, notificationId string) (bool, error)
+	CountNotifications(ctx context.Context, params domain.NotificationParams) (int64, error)
+	GetNotificationStatistics(ctx context.Context) (domain.NotificationStatisticsResponse, error)
 }
 
-func NewNotificationHandler(app fiber.Router, s notification.NotificationService) {
+type NotificationHandler struct {
+	Service NotificationService
+}
+
+func NewNotificationHandler(app fiber.Router, s NotificationService) {
 	handler := &NotificationHandler{
 		Service: s,
 	}
@@ -154,7 +172,7 @@ func (h *NotificationHandler) BulkCreateNotifications(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessNotificationsBulkCreatedKey, notifications)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessNotificationsBulkCreatedKey, notifications)
 }
 
 func (h *NotificationHandler) CreateNotification(c *fiber.Ctx) error {
@@ -168,13 +186,13 @@ func (h *NotificationHandler) CreateNotification(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessNotificationCreatedKey, notification)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessNotificationCreatedKey, notification)
 }
 
 func (h *NotificationHandler) UpdateNotification(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrNotificationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrNotificationIDRequiredKey))
 	}
 
 	var payload domain.UpdateNotificationPayload
@@ -190,13 +208,13 @@ func (h *NotificationHandler) UpdateNotification(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationUpdatedKey, notification)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationUpdatedKey, notification)
 }
 
 func (h *NotificationHandler) DeleteNotification(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrNotificationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrNotificationIDRequiredKey))
 	}
 
 	err := h.Service.DeleteNotification(c.Context(), id)
@@ -204,7 +222,7 @@ func (h *NotificationHandler) DeleteNotification(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationDeletedKey, nil)
 }
 
 func (h *NotificationHandler) BulkDeleteNotifications(c *fiber.Ctx) error {
@@ -218,13 +236,13 @@ func (h *NotificationHandler) BulkDeleteNotifications(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationsBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationsBulkDeletedKey, result)
 }
 
 func (h *NotificationHandler) MarkNotificationsAsRead(c *fiber.Ctx) error {
 	id, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.MarkNotificationsPayload
@@ -237,13 +255,13 @@ func (h *NotificationHandler) MarkNotificationsAsRead(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationMarkedAsReadKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationMarkedAsReadKey, nil)
 }
 
 func (h *NotificationHandler) MarkNotificationsAsUnread(c *fiber.Ctx) error {
 	id, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.MarkNotificationsPayload
@@ -256,7 +274,7 @@ func (h *NotificationHandler) MarkNotificationsAsUnread(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationMarkedAsUnreadKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationMarkedAsUnreadKey, nil)
 }
 
 // *===========================QUERY===========================*
@@ -287,7 +305,7 @@ func (h *NotificationHandler) GetNotificationsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessNotificationRetrievedKey, notifications, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessNotificationRetrievedKey, notifications, int(total), limit, (offset/limit)+1)
 }
 
 func (h *NotificationHandler) GetNotificationsCursor(c *fiber.Ctx) error {
@@ -323,13 +341,13 @@ func (h *NotificationHandler) GetNotificationsCursor(c *fiber.Ctx) error {
 		nextCursor = notifications[len(notifications)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessNotificationRetrievedKey, notifications, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessNotificationRetrievedKey, notifications, nextCursor, hasNextPage, limit)
 }
 
 func (h *NotificationHandler) GetNotificationById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrNotificationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrNotificationIDRequiredKey))
 	}
 
 	// * Get language from headers
@@ -340,13 +358,13 @@ func (h *NotificationHandler) GetNotificationById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationRetrievedKey, notification)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationRetrievedKey, notification)
 }
 
 func (h *NotificationHandler) CheckNotificationExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrNotificationIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrNotificationIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckNotificationExists(c.Context(), id)
@@ -354,7 +372,7 @@ func (h *NotificationHandler) CheckNotificationExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *NotificationHandler) CountNotifications(c *fiber.Ctx) error {
@@ -377,7 +395,7 @@ func (h *NotificationHandler) CountNotifications(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationCountedKey, count)
 }
 
 func (h *NotificationHandler) GetNotificationStatistics(c *fiber.Ctx) error {
@@ -386,5 +404,5 @@ func (h *NotificationHandler) GetNotificationStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessNotificationStatisticsRetrievedKey, stats)
 }

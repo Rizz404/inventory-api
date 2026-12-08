@@ -6,9 +6,7 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -59,33 +57,15 @@ type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
 }
 
-// MaintenanceScheduleService business operations
-type MaintenanceScheduleService interface {
-	CreateMaintenanceSchedule(ctx context.Context, payload *domain.CreateMaintenanceSchedulePayload, createdBy string) (domain.MaintenanceScheduleResponse, error)
-	UpdateMaintenanceSchedule(ctx context.Context, scheduleId string, payload *domain.UpdateMaintenanceSchedulePayload, langCode string) (domain.MaintenanceScheduleResponse, error)
-	DeleteMaintenanceSchedule(ctx context.Context, scheduleId string) error
-	BulkCreateMaintenanceSchedules(ctx context.Context, payload *domain.BulkCreateMaintenanceSchedulesPayload, createdBy string) (domain.BulkCreateMaintenanceSchedulesResponse, error)
-	BulkDeleteMaintenanceSchedules(ctx context.Context, payload *domain.BulkDeleteMaintenanceSchedulesPayload) (domain.BulkDeleteMaintenanceSchedulesResponse, error)
-	GetMaintenanceSchedulesPaginated(ctx context.Context, params domain.MaintenanceScheduleParams, langCode string) ([]domain.MaintenanceScheduleResponse, int64, error)
-	GetMaintenanceSchedulesCursor(ctx context.Context, params domain.MaintenanceScheduleParams, langCode string) ([]domain.MaintenanceScheduleResponse, error)
-	GetMaintenanceScheduleById(ctx context.Context, scheduleId string, langCode string) (domain.MaintenanceScheduleResponse, error)
-	CheckMaintenanceScheduleExists(ctx context.Context, scheduleId string) (bool, error)
-	CountMaintenanceSchedules(ctx context.Context, params domain.MaintenanceScheduleParams) (int64, error)
-	GetMaintenanceScheduleStatistics(ctx context.Context) (domain.MaintenanceScheduleStatisticsResponse, error)
-	ExportMaintenanceScheduleList(ctx context.Context, payload domain.ExportMaintenanceScheduleListPayload, params domain.MaintenanceScheduleParams, langCode string) ([]byte, string, error)
-}
-
 type Service struct {
 	Repo                Repository
 	AssetService        AssetService
 	UserService         UserService
 	NotificationService NotificationService
-	Translator          *gtranslate.Client
+	Translator          utils.Translator
 }
 
-var _ MaintenanceScheduleService = (*Service)(nil)
-
-func NewService(r Repository, assetSvc AssetService, userSvc UserService, notificationSvc NotificationService, translator *gtranslate.Client) MaintenanceScheduleService {
+func NewService(r Repository, assetSvc AssetService, userSvc UserService, notificationSvc NotificationService, translator utils.Translator) *Service {
 	return &Service{Repo: r, AssetService: assetSvc, UserService: userSvc, NotificationService: notificationSvc, Translator: translator}
 }
 
@@ -95,20 +75,20 @@ func (s *Service) CreateMaintenanceSchedule(ctx context.Context, payload *domain
 		if exists, err := s.UserService.CheckUserExists(ctx, createdBy); err != nil {
 			return domain.MaintenanceScheduleResponse{}, err
 		} else if !exists {
-			return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 	// Validate asset exists
 	if exists, err := s.AssetService.CheckAssetExists(ctx, payload.AssetID); err != nil {
 		return domain.MaintenanceScheduleResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 	}
 
 	// Parse next scheduled date in UTC
 	nextScheduledDate, err := time.ParseInLocation("2006-01-02", payload.NextScheduledDate, time.UTC)
 	if err != nil {
-		return domain.MaintenanceScheduleResponse{}, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleDateRequiredKey)
+		return domain.MaintenanceScheduleResponse{}, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleDateRequiredKey)
 	}
 
 	// Set defaults
@@ -161,7 +141,7 @@ func (s *Service) CreateMaintenanceSchedule(ctx context.Context, payload *domain
 	// Send notification asynchronously
 	go s.sendMaintenanceScheduledNotification(ctx, &created)
 
-	return mapper.MaintenanceScheduleToResponse(&created, mapper.DefaultLangCode), nil
+	return domain.MaintenanceScheduleToResponse(&created, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateMaintenanceSchedule(ctx context.Context, scheduleId string, payload *domain.UpdateMaintenanceSchedulePayload, langCode string) (domain.MaintenanceScheduleResponse, error) {
@@ -169,7 +149,7 @@ func (s *Service) UpdateMaintenanceSchedule(ctx context.Context, scheduleId stri
 	if exists, err := s.Repo.CheckScheduleExist(ctx, scheduleId); err != nil {
 		return domain.MaintenanceScheduleResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(utils.ErrMaintenanceScheduleNotFoundKey)
+		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(domain.ErrMaintenanceScheduleNotFoundKey)
 	}
 
 	updated, err := s.Repo.UpdateSchedule(ctx, scheduleId, payload)
@@ -182,7 +162,7 @@ func (s *Service) UpdateMaintenanceSchedule(ctx context.Context, scheduleId stri
 		go s.autoTranslateUpdateMaintenanceScheduleAsync(scheduleId, payload.Translations, updated.Translations)
 	}
 
-	return mapper.MaintenanceScheduleToResponse(&updated, langCode), nil
+	return domain.MaintenanceScheduleToResponse(&updated, langCode), nil
 }
 
 func (s *Service) DeleteMaintenanceSchedule(ctx context.Context, scheduleId string) error {
@@ -199,7 +179,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 		if exists, err := s.UserService.CheckUserExists(ctx, createdBy); err != nil {
 			return domain.BulkCreateMaintenanceSchedulesResponse{}, err
 		} else if !exists {
-			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 
@@ -211,7 +191,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 			if exists, err := s.AssetService.CheckAssetExists(ctx, item.AssetID); err != nil {
 				return domain.BulkCreateMaintenanceSchedulesResponse{}, err
 			} else if !exists {
-				return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+				return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 			}
 		}
 	}
@@ -221,7 +201,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 	for i, item := range payload.MaintenanceSchedules {
 		nextScheduledDate, err := time.ParseInLocation("2006-01-02", item.NextScheduledDate, time.UTC)
 		if err != nil {
-			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleDateRequiredKey)
+			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleDateRequiredKey)
 		}
 
 		isRecurring := false
@@ -277,7 +257,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 
 	// * Convert to responses
 	response := domain.BulkCreateMaintenanceSchedulesResponse{
-		MaintenanceSchedules: mapper.MaintenanceSchedulesToResponses(created, mapper.DefaultLangCode),
+		MaintenanceSchedules: domain.MaintenanceSchedulesToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -313,7 +293,7 @@ func (s *Service) GetMaintenanceSchedulesPaginated(ctx context.Context, params d
 		return nil, 0, err
 	}
 
-	schedulesResponses := mapper.MaintenanceSchedulesToResponses(schedules, langCode)
+	schedulesResponses := domain.MaintenanceSchedulesToResponses(schedules, langCode)
 
 	return schedulesResponses, count, nil
 }
@@ -324,7 +304,7 @@ func (s *Service) GetMaintenanceSchedulesCursor(ctx context.Context, params doma
 		return nil, err
 	}
 
-	schedulesResponses := mapper.MaintenanceSchedulesToResponses(schedules, langCode)
+	schedulesResponses := domain.MaintenanceSchedulesToResponses(schedules, langCode)
 
 	return schedulesResponses, nil
 }
@@ -334,7 +314,7 @@ func (s *Service) GetMaintenanceScheduleById(ctx context.Context, scheduleId str
 	if err != nil {
 		return domain.MaintenanceScheduleResponse{}, err
 	}
-	return mapper.MaintenanceScheduleToResponse(&schedule, langCode), nil
+	return domain.MaintenanceScheduleToResponse(&schedule, langCode), nil
 }
 
 func (s *Service) CheckMaintenanceScheduleExists(ctx context.Context, scheduleId string) (bool, error) {
@@ -350,7 +330,7 @@ func (s *Service) GetMaintenanceScheduleStatistics(ctx context.Context) (domain.
 	if err != nil {
 		return domain.MaintenanceScheduleStatisticsResponse{}, err
 	}
-	return mapper.MaintenanceScheduleStatisticsToResponse(&stats), nil
+	return domain.MaintenanceScheduleStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*
@@ -363,7 +343,7 @@ func (s *Service) sendMaintenanceScheduledNotification(ctx context.Context, sche
 	}
 
 	// Get asset information
-	asset, err := s.AssetService.GetAssetById(ctx, schedule.AssetID, mapper.DefaultLangCode)
+	asset, err := s.AssetService.GetAssetById(ctx, schedule.AssetID, domain.DefaultLangCode)
 	if err != nil {
 		log.Printf("Failed to get asset for maintenance scheduled notification: %v", err)
 		return

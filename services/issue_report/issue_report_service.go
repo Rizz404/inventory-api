@@ -6,9 +6,7 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -47,37 +45,15 @@ type UserRepository interface {
 	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
-// * IssueReportService interface defines the contract for issue report business operations
-type IssueReportService interface {
-	// * MUTATION
-	CreateIssueReport(ctx context.Context, payload *domain.CreateIssueReportPayload, reportedBy string) (domain.IssueReportResponse, error)
-	UpdateIssueReport(ctx context.Context, issueReportId string, payload *domain.UpdateIssueReportPayload, langCode string) (domain.IssueReportResponse, error)
-	DeleteIssueReport(ctx context.Context, issueReportId string) error
-	BulkCreateIssueReports(ctx context.Context, payload *domain.BulkCreateIssueReportsPayload, reportedBy string) (domain.BulkCreateIssueReportsResponse, error)
-	BulkDeleteIssueReports(ctx context.Context, payload *domain.BulkDeleteIssueReportsPayload) (domain.BulkDeleteIssueReportsResponse, error)
-
-	// * QUERY
-	GetIssueReportsPaginated(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, int64, error)
-	GetIssueReportsCursor(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, error)
-	GetIssueReportById(ctx context.Context, issueReportId string, langCode string) (domain.IssueReportResponse, error)
-	CheckIssueReportExists(ctx context.Context, issueReportId string) (bool, error)
-	CountIssueReports(ctx context.Context, params domain.IssueReportParams) (int64, error)
-	GetIssueReportStatistics(ctx context.Context) (domain.IssueReportStatisticsResponse, error)
-	ExportIssueReportList(ctx context.Context, payload domain.ExportIssueReportListPayload, params domain.IssueReportParams, langCode string) ([]byte, string, error)
-}
-
 type Service struct {
 	Repo                Repository
 	NotificationService NotificationService
 	AssetService        AssetService
 	UserRepo            UserRepository
-	Translator          *gtranslate.Client
+	Translator          utils.Translator
 }
 
-// * Ensure Service implements IssueReportService interface
-var _ IssueReportService = (*Service)(nil)
-
-func NewService(r Repository, notificationService NotificationService, assetService AssetService, userRepo UserRepository, translator *gtranslate.Client) IssueReportService {
+func NewService(r Repository, notificationService NotificationService, assetService AssetService, userRepo UserRepository, translator utils.Translator) *Service {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,
@@ -121,7 +97,7 @@ func (s *Service) CreateIssueReport(ctx context.Context, payload *domain.CreateI
 	go s.sendIssueReportedNotification(context.Background(), &createdIssueReport)
 
 	// * Convert to IssueReportResponse using mapper
-	return mapper.IssueReportToResponse(&createdIssueReport, mapper.DefaultLangCode), nil
+	return domain.IssueReportToResponse(&createdIssueReport, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateIssueReport(ctx context.Context, issueReportId string, payload *domain.UpdateIssueReportPayload, langCode string) (domain.IssueReportResponse, error) {
@@ -145,7 +121,7 @@ func (s *Service) UpdateIssueReport(ctx context.Context, issueReportId string, p
 	go s.sendIssueUpdatedNotification(context.Background(), &updatedIssueReport)
 
 	// * Convert to IssueReportResponse using mapper with requested lang code
-	return mapper.IssueReportToResponse(&updatedIssueReport, langCode), nil
+	return domain.IssueReportToResponse(&updatedIssueReport, langCode), nil
 }
 
 func (s *Service) DeleteIssueReport(ctx context.Context, issueReportId string) error {
@@ -172,7 +148,7 @@ func (s *Service) BulkCreateIssueReports(ctx context.Context, payload *domain.Bu
 
 	// * Validate all assets exist
 	for assetID := range seenAssets {
-		_, err := s.AssetService.GetAssetById(ctx, assetID, mapper.DefaultLangCode)
+		_, err := s.AssetService.GetAssetById(ctx, assetID, domain.DefaultLangCode)
 		if err != nil {
 			return domain.BulkCreateIssueReportsResponse{}, domain.ErrNotFound("asset")
 		}
@@ -215,7 +191,7 @@ func (s *Service) BulkCreateIssueReports(ctx context.Context, payload *domain.Bu
 
 	// * Convert to responses
 	response := domain.BulkCreateIssueReportsResponse{
-		IssueReports: mapper.IssueReportsToResponses(created, mapper.DefaultLangCode),
+		IssueReports: domain.IssueReportsToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -252,7 +228,7 @@ func (s *Service) sendIssueReportedNotification(ctx context.Context, issueReport
 	}
 
 	// Get asset information
-	asset, err := s.AssetService.GetAssetById(ctx, issueReport.AssetID, mapper.DefaultLangCode)
+	asset, err := s.AssetService.GetAssetById(ctx, issueReport.AssetID, domain.DefaultLangCode)
 	if err != nil {
 		log.Printf("Failed to get asset for issue report notification (issue report ID: %s, asset ID: %s): %v", issueReport.ID, issueReport.AssetID, err)
 		return
@@ -327,7 +303,7 @@ func (s *Service) sendIssueUpdatedNotification(ctx context.Context, issueReport 
 	}
 
 	// Get asset information
-	asset, err := s.AssetService.GetAssetById(ctx, issueReport.AssetID, mapper.DefaultLangCode)
+	asset, err := s.AssetService.GetAssetById(ctx, issueReport.AssetID, domain.DefaultLangCode)
 	if err != nil {
 		log.Printf("Failed to get asset for issue update notification (issue report ID: %s, asset ID: %s): %v", issueReport.ID, issueReport.AssetID, err)
 		return
@@ -406,7 +382,7 @@ func (s *Service) GetIssueReportsPaginated(ctx context.Context, params domain.Is
 	}
 
 	// Convert IssueReport to IssueReportResponse using mapper (includes translations)
-	responses := mapper.IssueReportsToResponses(listItems, langCode)
+	responses := domain.IssueReportsToResponses(listItems, langCode)
 
 	return responses, count, nil
 }
@@ -418,7 +394,7 @@ func (s *Service) GetIssueReportsCursor(ctx context.Context, params domain.Issue
 	}
 
 	// Convert IssueReport to IssueReportResponse using mapper (includes translations)
-	responses := mapper.IssueReportsToResponses(listItems, langCode)
+	responses := domain.IssueReportsToResponses(listItems, langCode)
 
 	return responses, nil
 }
@@ -430,7 +406,7 @@ func (s *Service) GetIssueReportById(ctx context.Context, issueReportId string, 
 	}
 
 	// * Convert to IssueReportResponse using mapper
-	return mapper.IssueReportToResponse(&issueReport, langCode), nil
+	return domain.IssueReportToResponse(&issueReport, langCode), nil
 }
 
 func (s *Service) CheckIssueReportExists(ctx context.Context, issueReportId string) (bool, error) {
@@ -456,7 +432,7 @@ func (s *Service) GetIssueReportStatistics(ctx context.Context) (domain.IssueRep
 	}
 
 	// Convert to IssueReportStatisticsResponse using mapper
-	return mapper.IssueReportStatisticsToResponse(&stats), nil
+	return domain.IssueReportStatisticsToResponse(&stats), nil
 }
 
 // *===========================ASYNC TRANSLATION===========================*

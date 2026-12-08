@@ -6,9 +6,7 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -34,26 +32,6 @@ type Repository interface {
 	GetLocationStatistics(ctx context.Context) (domain.LocationStatistics, error)
 }
 
-// * LocationService interface defines the contract for location business operations
-type LocationService interface {
-	// * MUTATION
-	CreateLocation(ctx context.Context, payload *domain.CreateLocationPayload) (domain.LocationResponse, error)
-	BulkCreateLocations(ctx context.Context, payload *domain.BulkCreateLocationsPayload) (domain.BulkCreateLocationsResponse, error)
-	UpdateLocation(ctx context.Context, locationId string, payload *domain.UpdateLocationPayload, langCode string) (domain.LocationResponse, error)
-	DeleteLocation(ctx context.Context, locationId string) error
-	BulkDeleteLocations(ctx context.Context, payload *domain.BulkDeleteLocationsPayload) (domain.BulkDeleteLocationsResponse, error)
-
-	// * QUERY
-	GetLocationsPaginated(ctx context.Context, params domain.LocationParams, langCode string) ([]domain.LocationResponse, int64, error)
-	GetLocationsCursor(ctx context.Context, params domain.LocationParams, langCode string) ([]domain.LocationResponse, error)
-	GetLocationById(ctx context.Context, locationId string, langCode string) (domain.LocationResponse, error)
-	GetLocationByCode(ctx context.Context, locationCode string, langCode string) (domain.LocationResponse, error)
-	CheckLocationExists(ctx context.Context, locationId string) (bool, error)
-	CheckLocationCodeExists(ctx context.Context, locationCode string) (bool, error)
-	CountLocations(ctx context.Context, params domain.LocationParams) (int64, error)
-	GetLocationStatistics(ctx context.Context) (domain.LocationStatisticsResponse, error)
-}
-
 // * NotificationService interface for creating notifications
 type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
@@ -68,13 +46,10 @@ type Service struct {
 	Repo                Repository
 	NotificationService NotificationService
 	UserRepo            UserRepository
-	Translator          *gtranslate.Client
+	Translator          utils.Translator
 }
 
-// * Ensure Service implements LocationService interface
-var _ LocationService = (*Service)(nil)
-
-func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, translator *gtranslate.Client) LocationService {
+func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, translator utils.Translator) *Service {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,
@@ -89,7 +64,7 @@ func (s *Service) CreateLocation(ctx context.Context, payload *domain.CreateLoca
 	if codeExists, err := s.Repo.CheckLocationCodeExist(ctx, payload.LocationCode); err != nil {
 		return domain.LocationResponse{}, err
 	} else if codeExists {
-		return domain.LocationResponse{}, domain.ErrConflictWithKey(utils.ErrLocationCodeExistsKey)
+		return domain.LocationResponse{}, domain.ErrConflictWithKey(domain.ErrLocationCodeExistsKey)
 	}
 
 	// * Prepare domain location
@@ -119,7 +94,7 @@ func (s *Service) CreateLocation(ctx context.Context, payload *domain.CreateLoca
 	go s.autoTranslateCreateLocationAsync(createdLocation.ID, payload.Translations)
 
 	// * Convert to LocationResponse using mapper
-	return mapper.LocationToResponse(&createdLocation, mapper.DefaultLangCode), nil
+	return domain.LocationToResponse(&createdLocation, domain.DefaultLangCode), nil
 }
 
 func (s *Service) BulkCreateLocations(ctx context.Context, payload *domain.BulkCreateLocationsPayload) (domain.BulkCreateLocationsResponse, error) {
@@ -142,7 +117,7 @@ func (s *Service) BulkCreateLocations(ctx context.Context, payload *domain.BulkC
 			return domain.BulkCreateLocationsResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateLocationsResponse{}, domain.ErrConflictWithKey(utils.ErrLocationCodeExistsKey)
+			return domain.BulkCreateLocationsResponse{}, domain.ErrConflictWithKey(domain.ErrLocationCodeExistsKey)
 		}
 	}
 
@@ -172,7 +147,7 @@ func (s *Service) BulkCreateLocations(ctx context.Context, payload *domain.BulkC
 	}
 
 	response := domain.BulkCreateLocationsResponse{
-		Locations: mapper.LocationsToResponses(createdLocations, mapper.DefaultLangCode),
+		Locations: domain.LocationsToResponses(createdLocations, domain.DefaultLangCode),
 	}
 
 	return response, nil
@@ -190,7 +165,7 @@ func (s *Service) UpdateLocation(ctx context.Context, locationId string, payload
 		if codeExists, err := s.Repo.CheckLocationCodeExistExcluding(ctx, *payload.LocationCode, locationId); err != nil {
 			return domain.LocationResponse{}, err
 		} else if codeExists {
-			return domain.LocationResponse{}, domain.ErrConflictWithKey(utils.ErrLocationCodeExistsKey)
+			return domain.LocationResponse{}, domain.ErrConflictWithKey(domain.ErrLocationCodeExistsKey)
 		}
 	}
 
@@ -208,7 +183,7 @@ func (s *Service) UpdateLocation(ctx context.Context, locationId string, payload
 	s.sendLocationUpdatedNotificationToAdmins(ctx, &updatedLocation)
 
 	// * Convert to LocationResponse using mapper with requested lang code
-	return mapper.LocationToResponse(&updatedLocation, langCode), nil
+	return domain.LocationToResponse(&updatedLocation, langCode), nil
 }
 
 func (s *Service) DeleteLocation(ctx context.Context, locationId string) error {
@@ -222,7 +197,7 @@ func (s *Service) DeleteLocation(ctx context.Context, locationId string) error {
 func (s *Service) BulkDeleteLocations(ctx context.Context, payload *domain.BulkDeleteLocationsPayload) (domain.BulkDeleteLocationsResponse, error) {
 	// * Validate that IDs are provided
 	if len(payload.IDS) == 0 {
-		return domain.BulkDeleteLocationsResponse{}, domain.ErrBadRequestWithKey(utils.ErrLocationIDRequiredKey)
+		return domain.BulkDeleteLocationsResponse{}, domain.ErrBadRequestWithKey(domain.ErrLocationIDRequiredKey)
 	}
 
 	// * Perform bulk delete operation
@@ -254,7 +229,7 @@ func (s *Service) GetLocationsPaginated(ctx context.Context, params domain.Locat
 	}
 
 	// Convert Location to LocationResponse using mapper (includes translations)
-	responses := mapper.LocationsToResponses(locations, langCode)
+	responses := domain.LocationsToResponses(locations, langCode)
 
 	return responses, count, nil
 }
@@ -266,7 +241,7 @@ func (s *Service) GetLocationsCursor(ctx context.Context, params domain.Location
 	}
 
 	// Convert Location to LocationResponse using mapper (includes translations)
-	responses := mapper.LocationsToResponses(locations, langCode)
+	responses := domain.LocationsToResponses(locations, langCode)
 
 	return responses, nil
 }
@@ -278,7 +253,7 @@ func (s *Service) GetLocationById(ctx context.Context, locationId string, langCo
 	}
 
 	// * Convert to LocationResponse using mapper
-	return mapper.LocationToResponse(&location, langCode), nil
+	return domain.LocationToResponse(&location, langCode), nil
 }
 
 func (s *Service) GetLocationByCode(ctx context.Context, locationCode string, langCode string) (domain.LocationResponse, error) {
@@ -288,7 +263,7 @@ func (s *Service) GetLocationByCode(ctx context.Context, locationCode string, la
 	}
 
 	// * Convert to LocationResponse using mapper
-	return mapper.LocationToResponse(&location, langCode), nil
+	return domain.LocationToResponse(&location, langCode), nil
 }
 
 func (s *Service) CheckLocationExists(ctx context.Context, locationId string) (bool, error) {
@@ -322,7 +297,7 @@ func (s *Service) GetLocationStatistics(ctx context.Context) (domain.LocationSta
 	}
 
 	// Convert to LocationStatisticsResponse using mapper
-	return mapper.LocationStatisticsToResponse(&stats), nil
+	return domain.LocationStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*
@@ -419,7 +394,7 @@ func (s *Service) autoTranslateCreateLocationAsync(locationID string, userTransl
 		return // All languages provided, no need to translate
 	}
 
-	ctx, cancel :=  context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	// Convert domain types to utils types

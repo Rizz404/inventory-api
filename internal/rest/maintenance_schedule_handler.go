@@ -1,21 +1,36 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/maintenance_schedule"
 	"github.com/gofiber/fiber/v2"
 )
 
-type MaintenanceScheduleHandler struct {
-	Service maintenance_schedule.MaintenanceScheduleService
+// MaintenanceScheduleService business operations
+type MaintenanceScheduleService interface {
+	CreateMaintenanceSchedule(ctx context.Context, payload *domain.CreateMaintenanceSchedulePayload, createdBy string) (domain.MaintenanceScheduleResponse, error)
+	UpdateMaintenanceSchedule(ctx context.Context, scheduleId string, payload *domain.UpdateMaintenanceSchedulePayload, langCode string) (domain.MaintenanceScheduleResponse, error)
+	DeleteMaintenanceSchedule(ctx context.Context, scheduleId string) error
+	BulkCreateMaintenanceSchedules(ctx context.Context, payload *domain.BulkCreateMaintenanceSchedulesPayload, createdBy string) (domain.BulkCreateMaintenanceSchedulesResponse, error)
+	BulkDeleteMaintenanceSchedules(ctx context.Context, payload *domain.BulkDeleteMaintenanceSchedulesPayload) (domain.BulkDeleteMaintenanceSchedulesResponse, error)
+	GetMaintenanceSchedulesPaginated(ctx context.Context, params domain.MaintenanceScheduleParams, langCode string) ([]domain.MaintenanceScheduleResponse, int64, error)
+	GetMaintenanceSchedulesCursor(ctx context.Context, params domain.MaintenanceScheduleParams, langCode string) ([]domain.MaintenanceScheduleResponse, error)
+	GetMaintenanceScheduleById(ctx context.Context, scheduleId string, langCode string) (domain.MaintenanceScheduleResponse, error)
+	CheckMaintenanceScheduleExists(ctx context.Context, scheduleId string) (bool, error)
+	CountMaintenanceSchedules(ctx context.Context, params domain.MaintenanceScheduleParams) (int64, error)
+	GetMaintenanceScheduleStatistics(ctx context.Context) (domain.MaintenanceScheduleStatisticsResponse, error)
+	ExportMaintenanceScheduleList(ctx context.Context, payload domain.ExportMaintenanceScheduleListPayload, params domain.MaintenanceScheduleParams, langCode string) ([]byte, string, error)
 }
 
-func NewMaintenanceScheduleHandler(app fiber.Router, s maintenance_schedule.MaintenanceScheduleService) {
+type MaintenanceScheduleHandler struct {
+	Service MaintenanceScheduleService
+}
+
+func NewMaintenanceScheduleHandler(app fiber.Router, s MaintenanceScheduleService) {
 	handler := &MaintenanceScheduleHandler{Service: s}
 
 	schedules := app.Group("/maintenance/schedules")
@@ -113,14 +128,14 @@ func (h *MaintenanceScheduleHandler) BulkCreateMaintenanceSchedules(c *fiber.Ctx
 	// CreatedBy from auth
 	userID, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	schedules, err := h.Service.BulkCreateMaintenanceSchedules(c.Context(), &payload, userID)
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusCreated, utils.SuccessMaintenanceSchedulesBulkCreatedKey, schedules)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessMaintenanceSchedulesBulkCreatedKey, schedules)
 }
 
 func (h *MaintenanceScheduleHandler) CreateMaintenanceSchedule(c *fiber.Ctx) error {
@@ -132,20 +147,20 @@ func (h *MaintenanceScheduleHandler) CreateMaintenanceSchedule(c *fiber.Ctx) err
 	// CreatedBy from auth
 	userID, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	schedule, err := h.Service.CreateMaintenanceSchedule(c.Context(), &payload, userID)
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusCreated, utils.SuccessMaintenanceScheduleCreatedKey, schedule)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessMaintenanceScheduleCreatedKey, schedule)
 }
 
 func (h *MaintenanceScheduleHandler) UpdateMaintenanceSchedule(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleIDRequiredKey))
 	}
 
 	var payload domain.UpdateMaintenanceSchedulePayload
@@ -161,18 +176,18 @@ func (h *MaintenanceScheduleHandler) UpdateMaintenanceSchedule(c *fiber.Ctx) err
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleUpdatedKey, schedule)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleUpdatedKey, schedule)
 }
 
 func (h *MaintenanceScheduleHandler) DeleteMaintenanceSchedule(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleIDRequiredKey))
 	}
 	if err := h.Service.DeleteMaintenanceSchedule(c.Context(), id); err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleDeletedKey, nil)
 }
 
 func (h *MaintenanceScheduleHandler) BulkDeleteMaintenanceSchedules(c *fiber.Ctx) error {
@@ -186,7 +201,7 @@ func (h *MaintenanceScheduleHandler) BulkDeleteMaintenanceSchedules(c *fiber.Ctx
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceSchedulesBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceSchedulesBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -204,7 +219,7 @@ func (h *MaintenanceScheduleHandler) GetMaintenanceSchedulesPaginated(c *fiber.C
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleRetrievedKey, schedules, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleRetrievedKey, schedules, int(total), limit, (offset/limit)+1)
 }
 
 func (h *MaintenanceScheduleHandler) GetMaintenanceSchedulesCursor(c *fiber.Ctx) error {
@@ -226,32 +241,32 @@ func (h *MaintenanceScheduleHandler) GetMaintenanceSchedulesCursor(c *fiber.Ctx)
 	if hasNextPage {
 		nextCursor = schedules[len(schedules)-1].ID
 	}
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleRetrievedKey, schedules, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleRetrievedKey, schedules, nextCursor, hasNextPage, limit)
 }
 
 func (h *MaintenanceScheduleHandler) GetMaintenanceScheduleById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleIDRequiredKey))
 	}
 	langCode := web.GetLanguageFromContext(c)
 	schedule, err := h.Service.GetMaintenanceScheduleById(c.Context(), id, langCode)
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleRetrievedKey, schedule)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleRetrievedKey, schedule)
 }
 
 func (h *MaintenanceScheduleHandler) CheckMaintenanceScheduleExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleIDRequiredKey))
 	}
 	exists, err := h.Service.CheckMaintenanceScheduleExists(c.Context(), id)
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleCountedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleCountedKey, map[string]bool{"exists": exists})
 }
 
 func (h *MaintenanceScheduleHandler) CountMaintenanceSchedules(c *fiber.Ctx) error {
@@ -263,7 +278,7 @@ func (h *MaintenanceScheduleHandler) CountMaintenanceSchedules(c *fiber.Ctx) err
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleCountedKey, count)
 }
 
 // ============== STATISTICS ==============
@@ -272,7 +287,7 @@ func (h *MaintenanceScheduleHandler) GetMaintenanceScheduleStatistics(c *fiber.C
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceScheduleStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceScheduleStatisticsRetrievedKey, stats)
 }
 
 // *===========================EXPORT===========================*

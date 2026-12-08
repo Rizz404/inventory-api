@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -34,7 +32,7 @@ func (s *Service) ExportUserList(ctx context.Context, payload domain.ExportUserL
 	}
 
 	// Convert to responses
-	userResponses := mapper.UsersToListResponses(users)
+	userResponses := domain.UsersToListResponses(users)
 
 	switch payload.Format {
 	case domain.ExportFormatPDF:
@@ -84,15 +82,15 @@ func (s *Service) exportUserListToPDF(users []domain.UserListResponse, langCode 
 	pdf.SetFont("noto-regular", "", 10)
 
 	// Localized text
-	reportTitle := utils.GetLocalizedMessage(utils.PDFUserReportKey, langCode)
-	generatedOnText := utils.GetLocalizedMessage(utils.PDFAssetGeneratedOnKey, langCode)
-	totalUsersText := utils.GetLocalizedMessage(utils.PDFUserTotalKey, langCode)
-	nameText := utils.GetLocalizedMessage(utils.PDFUserNameKey, langCode)
-	emailText := utils.GetLocalizedMessage(utils.PDFUserEmailKey, langCode)
-	fullNameText := utils.GetLocalizedMessage(utils.PDFUserFullNameKey, langCode)
-	roleText := utils.GetLocalizedMessage(utils.PDFUserRoleKey, langCode)
-	employeeIDText := utils.GetLocalizedMessage(utils.PDFUserEmployeeIDKey, langCode)
-	isActiveText := utils.GetLocalizedMessage(utils.PDFUserIsActiveKey, langCode)
+	reportTitle := domain.GetLocalizedMessage(domain.PDFUserReportKey, langCode)
+	generatedOnText := domain.GetLocalizedMessage(domain.PDFAssetGeneratedOnKey, langCode)
+	totalUsersText := domain.GetLocalizedMessage(domain.PDFUserTotalKey, langCode)
+	nameText := domain.GetLocalizedMessage(domain.PDFUserNameKey, langCode)
+	emailText := domain.GetLocalizedMessage(domain.PDFUserEmailKey, langCode)
+	fullNameText := domain.GetLocalizedMessage(domain.PDFUserFullNameKey, langCode)
+	roleText := domain.GetLocalizedMessage(domain.PDFUserRoleKey, langCode)
+	employeeIDText := domain.GetLocalizedMessage(domain.PDFUserEmployeeIDKey, langCode)
+	isActiveText := domain.GetLocalizedMessage(domain.PDFUserIsActiveKey, langCode)
 
 	marginLeft := 30.0
 	marginTop := 50.0

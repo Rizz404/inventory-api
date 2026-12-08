@@ -7,9 +7,7 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -52,33 +50,15 @@ type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
 }
 
-// MaintenanceRecordService business operations
-type MaintenanceRecordService interface {
-	CreateMaintenanceRecord(ctx context.Context, payload *domain.CreateMaintenanceRecordPayload, performedBy string) (domain.MaintenanceRecordResponse, error)
-	UpdateMaintenanceRecord(ctx context.Context, recordId string, payload *domain.UpdateMaintenanceRecordPayload, langCode string) (domain.MaintenanceRecordResponse, error)
-	DeleteMaintenanceRecord(ctx context.Context, recordId string) error
-	BulkCreateMaintenanceRecords(ctx context.Context, payload *domain.BulkCreateMaintenanceRecordsPayload, performedBy string) (domain.BulkCreateMaintenanceRecordsResponse, error)
-	BulkDeleteMaintenanceRecords(ctx context.Context, payload *domain.BulkDeleteMaintenanceRecordsPayload) (domain.BulkDeleteMaintenanceRecordsResponse, error)
-	GetMaintenanceRecordsPaginated(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, int64, error)
-	GetMaintenanceRecordsCursor(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, error)
-	GetMaintenanceRecordById(ctx context.Context, recordId string, langCode string) (domain.MaintenanceRecordResponse, error)
-	CheckMaintenanceRecordExists(ctx context.Context, recordId string) (bool, error)
-	CountMaintenanceRecords(ctx context.Context, params domain.MaintenanceRecordParams) (int64, error)
-	GetMaintenanceRecordStatistics(ctx context.Context) (domain.MaintenanceRecordStatisticsResponse, error)
-	ExportMaintenanceRecordList(ctx context.Context, payload domain.ExportMaintenanceRecordListPayload, params domain.MaintenanceRecordParams, langCode string) ([]byte, string, error)
-}
-
 type Service struct {
 	Repo                Repository
 	AssetService        AssetService
 	UserService         UserService
 	NotificationService NotificationService
-	Translator          *gtranslate.Client
+	Translator          utils.Translator
 }
 
-var _ MaintenanceRecordService = (*Service)(nil)
-
-func NewService(r Repository, assetSvc AssetService, userSvc UserService, notificationSvc NotificationService, translator *gtranslate.Client) MaintenanceRecordService {
+func NewService(r Repository, assetSvc AssetService, userSvc UserService, notificationSvc NotificationService, translator utils.Translator) *Service {
 	return &Service{Repo: r, AssetService: assetSvc, UserService: userSvc, NotificationService: notificationSvc, Translator: translator}
 }
 
@@ -87,7 +67,7 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 	if exists, err := s.AssetService.CheckAssetExists(ctx, payload.AssetID); err != nil {
 		return domain.MaintenanceRecordResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 	}
 
 	// Determine performer: use payload if provided, otherwise fallback to performedBy param
@@ -103,14 +83,14 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 		if exists, err := s.UserService.CheckUserExists(ctx, *performerPtr); err != nil {
 			return domain.MaintenanceRecordResponse{}, err
 		} else if !exists {
-			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 
 	// Parse date
 	maintenanceDate, err := time.ParseInLocation("2006-01-02", payload.MaintenanceDate, time.UTC)
 	if err != nil {
-		return domain.MaintenanceRecordResponse{}, domain.ErrBadRequestWithKey(utils.ErrMaintenanceRecordDateRequiredKey)
+		return domain.MaintenanceRecordResponse{}, domain.ErrBadRequestWithKey(domain.ErrMaintenanceRecordDateRequiredKey)
 	}
 
 	// Parse completion date if provided
@@ -155,7 +135,7 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 	// Send notification for completed maintenance
 	s.sendMaintenanceCompletedNotification(ctx, &created)
 
-	return mapper.MaintenanceRecordToResponse(&created, mapper.DefaultLangCode), nil
+	return domain.MaintenanceRecordToResponse(&created, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, payload *domain.UpdateMaintenanceRecordPayload, langCode string) (domain.MaintenanceRecordResponse, error) {
@@ -163,7 +143,7 @@ func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, 
 	if exists, err := s.Repo.CheckRecordExist(ctx, recordId); err != nil {
 		return domain.MaintenanceRecordResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrMaintenanceRecordNotFoundKey)
+		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrMaintenanceRecordNotFoundKey)
 	}
 
 	// Validate performer if being updated
@@ -171,7 +151,7 @@ func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, 
 		if exists, err := s.UserService.CheckUserExists(ctx, *payload.PerformedByUser); err != nil {
 			return domain.MaintenanceRecordResponse{}, err
 		} else if !exists {
-			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 
@@ -197,7 +177,7 @@ func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, 
 		s.sendMaintenanceFailedNotification(ctx, &updated, failureReason)
 	}
 
-	return mapper.MaintenanceRecordToResponse(&updated, langCode), nil
+	return domain.MaintenanceRecordToResponse(&updated, langCode), nil
 }
 
 func (s *Service) DeleteMaintenanceRecord(ctx context.Context, recordId string) error {
@@ -217,7 +197,7 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 			if exists, err := s.AssetService.CheckAssetExists(ctx, item.AssetID); err != nil {
 				return domain.BulkCreateMaintenanceRecordsResponse{}, err
 			} else if !exists {
-				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 			}
 		}
 	}
@@ -252,7 +232,7 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 			if exists, err := s.UserService.CheckUserExists(ctx, *performerPtr); err != nil {
 				return domain.BulkCreateMaintenanceRecordsResponse{}, err
 			} else if !exists {
-				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 			}
 		}
 
@@ -292,7 +272,7 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 
 	// * Convert to responses
 	response := domain.BulkCreateMaintenanceRecordsResponse{
-		MaintenanceRecords: mapper.MaintenanceRecordsToResponses(created, mapper.DefaultLangCode),
+		MaintenanceRecords: domain.MaintenanceRecordsToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -328,7 +308,7 @@ func (s *Service) GetMaintenanceRecordsPaginated(ctx context.Context, params dom
 		return nil, 0, err
 	}
 
-	recordResponses := mapper.MaintenanceRecordsToResponses(records, langCode)
+	recordResponses := domain.MaintenanceRecordsToResponses(records, langCode)
 
 	return recordResponses, count, nil
 }
@@ -339,7 +319,7 @@ func (s *Service) GetMaintenanceRecordsCursor(ctx context.Context, params domain
 		return nil, err
 	}
 
-	recordResponses := mapper.MaintenanceRecordsToResponses(records, langCode)
+	recordResponses := domain.MaintenanceRecordsToResponses(records, langCode)
 
 	return recordResponses, nil
 }
@@ -349,7 +329,7 @@ func (s *Service) GetMaintenanceRecordById(ctx context.Context, recordId string,
 	if err != nil {
 		return domain.MaintenanceRecordResponse{}, err
 	}
-	return mapper.MaintenanceRecordToResponse(&record, langCode), nil
+	return domain.MaintenanceRecordToResponse(&record, langCode), nil
 }
 
 func (s *Service) CheckMaintenanceRecordExists(ctx context.Context, recordId string) (bool, error) {
@@ -365,7 +345,7 @@ func (s *Service) GetMaintenanceRecordStatistics(ctx context.Context) (domain.Ma
 	if err != nil {
 		return domain.MaintenanceRecordStatisticsResponse{}, err
 	}
-	return mapper.MaintenanceRecordStatisticsToResponse(&stats), nil
+	return domain.MaintenanceRecordStatisticsToResponse(&stats), nil
 }
 
 // sendMaintenanceCompletedNotification sends notification for completed maintenance

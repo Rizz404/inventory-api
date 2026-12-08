@@ -6,7 +6,6 @@ import (
 	"math"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -54,10 +53,10 @@ type ErrorResponse struct {
 }
 
 // * Success creates a localized success response
-func Success(c *fiber.Ctx, code int, messageKey utils.MessageKey, data any) error {
+func Success(c *fiber.Ctx, code int, messageKey domain.MessageKey, data any) error {
 	// * Get language from context
 	langCode := GetLanguageFromContext(c)
-	message := utils.GetLocalizedMessage(messageKey, langCode)
+	message := domain.GetLocalizedMessage(messageKey, langCode)
 
 	return c.Status(code).JSON(SuccessResponse{
 		Status:  "success",
@@ -67,10 +66,10 @@ func Success(c *fiber.Ctx, code int, messageKey utils.MessageKey, data any) erro
 }
 
 // * SuccessWithOffsetInfo creates a localized success response with pagination info
-func SuccessWithOffsetInfo(c *fiber.Ctx, code int, messageKey utils.MessageKey, data any, total int, perPage int, currentPage int) error {
+func SuccessWithOffsetInfo(c *fiber.Ctx, code int, messageKey domain.MessageKey, data any, total int, perPage int, currentPage int) error {
 	// * Get language from context
 	langCode := GetLanguageFromContext(c)
-	message := utils.GetLocalizedMessage(messageKey, langCode)
+	message := domain.GetLocalizedMessage(messageKey, langCode)
 
 	totalPages := 0
 	if perPage > 0 {
@@ -95,10 +94,10 @@ func SuccessWithOffsetInfo(c *fiber.Ctx, code int, messageKey utils.MessageKey, 
 }
 
 // * SuccessWithCursor creates a localized success response with cursor pagination info
-func SuccessWithCursor(c *fiber.Ctx, code int, messageKey utils.MessageKey, data any, nextCursor string, hasNextPage bool, perPage int, total ...int) error {
+func SuccessWithCursor(c *fiber.Ctx, code int, messageKey domain.MessageKey, data any, nextCursor string, hasNextPage bool, perPage int, total ...int) error {
 	// * Get language from context
 	langCode := GetLanguageFromContext(c)
-	message := utils.GetLocalizedMessage(messageKey, langCode)
+	message := domain.GetLocalizedMessage(messageKey, langCode)
 
 	cursorInfo := CursorInfo{
 		NextCursor:  nextCursor,
@@ -134,7 +133,7 @@ func HandleError(c *fiber.Ctx, err error) error {
 	// * Handle validation errors first
 	var validationErr *FiberValidationError
 	if errors.As(err, &validationErr) {
-		message := utils.GetLocalizedMessage(utils.ErrValidationKey, langCode)
+		message := domain.GetLocalizedMessage(domain.ErrValidationKey, langCode)
 		return Error(c, fiber.StatusBadRequest, message, validationErr.Errors)
 	}
 
@@ -159,6 +158,6 @@ func HandleError(c *fiber.Ctx, err error) error {
 
 	// * Untuk error yang tidak terduga, ini adalah fallback
 	log.Printf("error: unexpected internal error: %v", err)
-	message := utils.GetLocalizedMessage(utils.ErrInternalKey, langCode)
+	message := domain.GetLocalizedMessage(domain.ErrInternalKey, langCode)
 	return Error(c, fiber.StatusInternalServerError, message, nil)
 }

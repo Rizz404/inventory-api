@@ -1,23 +1,42 @@
 package rest
 
 import (
+	"context"
 	"mime/multipart"
 	"strconv"
 	"strings"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/category"
 	"github.com/gofiber/fiber/v2"
 )
 
-type CategoryHandler struct {
-	Service category.CategoryService
+// * CategoryService interface defines the contract for category business operations
+type CategoryService interface {
+	// * MUTATION
+	CreateCategory(ctx context.Context, payload *domain.CreateCategoryPayload, imageFile *multipart.FileHeader) (domain.CategoryResponse, error)
+	BulkCreateCategories(ctx context.Context, payload *domain.BulkCreateCategoriesPayload) (domain.BulkCreateCategoriesResponse, error)
+	UpdateCategory(ctx context.Context, categoryId string, payload *domain.UpdateCategoryPayload, imageFile *multipart.FileHeader, langCode string) (domain.CategoryResponse, error)
+	DeleteCategory(ctx context.Context, categoryId string) error
+	BulkDeleteCategories(ctx context.Context, payload *domain.BulkDeleteCategoriesPayload) (domain.BulkDeleteCategoriesResponse, error)
+
+	// * QUERY
+	GetCategoriesPaginated(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, int64, error)
+	GetCategoriesCursor(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, error)
+	GetCategoryById(ctx context.Context, categoryId string, langCode string) (domain.CategoryResponse, error)
+	GetCategoryByCode(ctx context.Context, categoryCode string, langCode string) (domain.CategoryResponse, error)
+	CheckCategoryExists(ctx context.Context, categoryId string) (bool, error)
+	CheckCategoryCodeExists(ctx context.Context, categoryCode string) (bool, error)
+	CountCategories(ctx context.Context, params domain.CategoryParams) (int64, error)
+	GetCategoryStatistics(ctx context.Context) (domain.CategoryStatisticsResponse, error)
 }
 
-func NewCategoryHandler(app fiber.Router, s category.CategoryService) {
+type CategoryHandler struct {
+	Service CategoryService
+}
+
+func NewCategoryHandler(app fiber.Router, s CategoryService) {
 	handler := &CategoryHandler{
 		Service: s,
 	}
@@ -114,7 +133,7 @@ func (h *CategoryHandler) BulkCreateCategories(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessCategoriesBulkCreatedKey, categories)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessCategoriesBulkCreatedKey, categories)
 }
 
 func (h *CategoryHandler) CreateCategory(c *fiber.Ctx) error {
@@ -151,13 +170,13 @@ func (h *CategoryHandler) CreateCategory(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessCategoryCreatedKey, category)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessCategoryCreatedKey, category)
 }
 
 func (h *CategoryHandler) UpdateCategory(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrCategoryIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrCategoryIDRequiredKey))
 	}
 
 	var payload domain.UpdateCategoryPayload
@@ -196,13 +215,13 @@ func (h *CategoryHandler) UpdateCategory(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryUpdatedKey, category)
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryUpdatedKey, category)
 }
 
 func (h *CategoryHandler) DeleteCategory(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrCategoryIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrCategoryIDRequiredKey))
 	}
 
 	err := h.Service.DeleteCategory(c.Context(), id)
@@ -210,7 +229,7 @@ func (h *CategoryHandler) DeleteCategory(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryDeletedKey, nil)
 }
 
 func (h *CategoryHandler) BulkDeleteCategories(c *fiber.Ctx) error {
@@ -224,7 +243,7 @@ func (h *CategoryHandler) BulkDeleteCategories(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoriesBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoriesBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -246,7 +265,7 @@ func (h *CategoryHandler) GetCategoriesPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessCategoryRetrievedKey, categories, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessCategoryRetrievedKey, categories, int(total), limit, (offset/limit)+1)
 }
 
 func (h *CategoryHandler) GetCategoriesCursor(c *fiber.Ctx) error {
@@ -273,13 +292,13 @@ func (h *CategoryHandler) GetCategoriesCursor(c *fiber.Ctx) error {
 		nextCursor = categories[len(categories)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessCategoryRetrievedKey, categories, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessCategoryRetrievedKey, categories, nextCursor, hasNextPage, limit)
 }
 
 func (h *CategoryHandler) GetCategoryById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrCategoryIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrCategoryIDRequiredKey))
 	}
 
 	// * Get language from headers
@@ -290,13 +309,13 @@ func (h *CategoryHandler) GetCategoryById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryRetrievedKey, category)
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryRetrievedKey, category)
 }
 
 func (h *CategoryHandler) GetCategoryByCode(c *fiber.Ctx) error {
 	code := c.Params("code")
 	if code == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrCategoryCodeRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrCategoryCodeRequiredKey))
 	}
 
 	// * Get language from headers
@@ -307,13 +326,13 @@ func (h *CategoryHandler) GetCategoryByCode(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryRetrievedByCodeKey, category)
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryRetrievedByCodeKey, category)
 }
 
 func (h *CategoryHandler) CheckCategoryExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrCategoryIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrCategoryIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckCategoryExists(c.Context(), id)
@@ -321,13 +340,13 @@ func (h *CategoryHandler) CheckCategoryExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *CategoryHandler) CheckCategoryCodeExists(c *fiber.Ctx) error {
 	code := c.Params("code")
 	if code == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrCategoryCodeRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrCategoryCodeRequiredKey))
 	}
 
 	exists, err := h.Service.CheckCategoryCodeExists(c.Context(), code)
@@ -335,7 +354,7 @@ func (h *CategoryHandler) CheckCategoryCodeExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryCodeExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryCodeExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *CategoryHandler) CountCategories(c *fiber.Ctx) error {
@@ -349,7 +368,7 @@ func (h *CategoryHandler) CountCategories(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryCountedKey, count)
 }
 
 func (h *CategoryHandler) GetCategoryStatistics(c *fiber.Ctx) error {
@@ -358,5 +377,5 @@ func (h *CategoryHandler) GetCategoryStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessCategoryStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessCategoryStatisticsRetrievedKey, stats)
 }

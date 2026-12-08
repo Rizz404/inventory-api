@@ -1,21 +1,36 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/maintenance_record"
 	"github.com/gofiber/fiber/v2"
 )
 
-type MaintenanceRecordHandler struct {
-	Service maintenance_record.MaintenanceRecordService
+// MaintenanceRecordService business operations
+type MaintenanceRecordService interface {
+	CreateMaintenanceRecord(ctx context.Context, payload *domain.CreateMaintenanceRecordPayload, performedBy string) (domain.MaintenanceRecordResponse, error)
+	UpdateMaintenanceRecord(ctx context.Context, recordId string, payload *domain.UpdateMaintenanceRecordPayload, langCode string) (domain.MaintenanceRecordResponse, error)
+	DeleteMaintenanceRecord(ctx context.Context, recordId string) error
+	BulkCreateMaintenanceRecords(ctx context.Context, payload *domain.BulkCreateMaintenanceRecordsPayload, performedBy string) (domain.BulkCreateMaintenanceRecordsResponse, error)
+	BulkDeleteMaintenanceRecords(ctx context.Context, payload *domain.BulkDeleteMaintenanceRecordsPayload) (domain.BulkDeleteMaintenanceRecordsResponse, error)
+	GetMaintenanceRecordsPaginated(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, int64, error)
+	GetMaintenanceRecordsCursor(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, error)
+	GetMaintenanceRecordById(ctx context.Context, recordId string, langCode string) (domain.MaintenanceRecordResponse, error)
+	CheckMaintenanceRecordExists(ctx context.Context, recordId string) (bool, error)
+	CountMaintenanceRecords(ctx context.Context, params domain.MaintenanceRecordParams) (int64, error)
+	GetMaintenanceRecordStatistics(ctx context.Context) (domain.MaintenanceRecordStatisticsResponse, error)
+	ExportMaintenanceRecordList(ctx context.Context, payload domain.ExportMaintenanceRecordListPayload, params domain.MaintenanceRecordParams, langCode string) ([]byte, string, error)
 }
 
-func NewMaintenanceRecordHandler(app fiber.Router, s maintenance_record.MaintenanceRecordService) {
+type MaintenanceRecordHandler struct {
+	Service MaintenanceRecordService
+}
+
+func NewMaintenanceRecordHandler(app fiber.Router, s MaintenanceRecordService) {
 	handler := &MaintenanceRecordHandler{Service: s}
 
 	records := app.Group("/maintenance/records")
@@ -114,7 +129,7 @@ func (h *MaintenanceRecordHandler) BulkCreateMaintenanceRecords(c *fiber.Ctx) er
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusCreated, utils.SuccessMaintenanceRecordsBulkCreatedKey, records)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessMaintenanceRecordsBulkCreatedKey, records)
 }
 
 func (h *MaintenanceRecordHandler) CreateMaintenanceRecord(c *fiber.Ctx) error {
@@ -129,13 +144,13 @@ func (h *MaintenanceRecordHandler) CreateMaintenanceRecord(c *fiber.Ctx) error {
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusCreated, utils.SuccessMaintenanceRecordCreatedKey, record)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessMaintenanceRecordCreatedKey, record)
 }
 
 func (h *MaintenanceRecordHandler) UpdateMaintenanceRecord(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceRecordIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceRecordIDRequiredKey))
 	}
 
 	var payload domain.UpdateMaintenanceRecordPayload
@@ -151,18 +166,18 @@ func (h *MaintenanceRecordHandler) UpdateMaintenanceRecord(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceRecordUpdatedKey, record)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceRecordUpdatedKey, record)
 }
 
 func (h *MaintenanceRecordHandler) DeleteMaintenanceRecord(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceRecordIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceRecordIDRequiredKey))
 	}
 	if err := h.Service.DeleteMaintenanceRecord(c.Context(), id); err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceRecordDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceRecordDeletedKey, nil)
 }
 
 func (h *MaintenanceRecordHandler) BulkDeleteMaintenanceRecords(c *fiber.Ctx) error {
@@ -176,7 +191,7 @@ func (h *MaintenanceRecordHandler) BulkDeleteMaintenanceRecords(c *fiber.Ctx) er
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceRecordsBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceRecordsBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -194,7 +209,7 @@ func (h *MaintenanceRecordHandler) GetMaintenanceRecordsPaginated(c *fiber.Ctx) 
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessMaintenanceRecordRetrievedKey, records, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessMaintenanceRecordRetrievedKey, records, int(total), limit, (offset/limit)+1)
 }
 
 func (h *MaintenanceRecordHandler) GetMaintenanceRecordsCursor(c *fiber.Ctx) error {
@@ -216,32 +231,32 @@ func (h *MaintenanceRecordHandler) GetMaintenanceRecordsCursor(c *fiber.Ctx) err
 	if hasNextPage {
 		nextCursor = records[len(records)-1].ID
 	}
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessMaintenanceRecordRetrievedKey, records, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessMaintenanceRecordRetrievedKey, records, nextCursor, hasNextPage, limit)
 }
 
 func (h *MaintenanceRecordHandler) GetMaintenanceRecordById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceRecordIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceRecordIDRequiredKey))
 	}
 	langCode := web.GetLanguageFromContext(c)
 	record, err := h.Service.GetMaintenanceRecordById(c.Context(), id, langCode)
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceRecordRetrievedKey, record)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceRecordRetrievedKey, record)
 }
 
 func (h *MaintenanceRecordHandler) CheckMaintenanceRecordExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrMaintenanceRecordIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrMaintenanceRecordIDRequiredKey))
 	}
 	exists, err := h.Service.CheckMaintenanceRecordExists(c.Context(), id)
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceRecordCountedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceRecordCountedKey, map[string]bool{"exists": exists})
 }
 
 func (h *MaintenanceRecordHandler) CountMaintenanceRecords(c *fiber.Ctx) error {
@@ -253,7 +268,7 @@ func (h *MaintenanceRecordHandler) CountMaintenanceRecords(c *fiber.Ctx) error {
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceRecordCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceRecordCountedKey, count)
 }
 
 // ============== STATISTICS ==============
@@ -262,7 +277,7 @@ func (h *MaintenanceRecordHandler) GetMaintenanceRecordStatistics(c *fiber.Ctx) 
 	if err != nil {
 		return web.HandleError(c, err)
 	}
-	return web.Success(c, fiber.StatusOK, utils.SuccessMaintenanceRecordStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessMaintenanceRecordStatisticsRetrievedKey, stats)
 }
 
 // *===========================EXPORT===========================*

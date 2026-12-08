@@ -1,23 +1,50 @@
 package rest
 
 import (
+	"context"
 	"mime/multipart"
 	"strconv"
 	"strings"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/user"
 	"github.com/gofiber/fiber/v2"
 )
 
-type UserHandler struct {
-	Service user.UserService
+// * UserService interface defines the contract for user business operations
+type UserService interface {
+	// * MUTATION
+	CreateUser(ctx context.Context, payload *domain.CreateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
+	BulkCreateUsers(ctx context.Context, payload *domain.BulkCreateUsersPayload) (domain.BulkCreateUsersResponse, error)
+	UpdateUser(ctx context.Context, userId string, payload *domain.UpdateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
+	DeleteUser(ctx context.Context, userId string) error
+	BulkDeleteUsers(ctx context.Context, payload *domain.BulkDeleteUsersPayload) (domain.BulkDeleteUsersResponse, error)
+	ChangePassword(ctx context.Context, userId string, payload *domain.ChangePasswordPayload) error
+	ChangeCurrentUserPassword(ctx context.Context, currentUserId string, payload *domain.ChangePasswordPayload) error
+
+	// * QUERY
+	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, int64, error)
+	GetUsersCursor(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, error)
+	GetUserById(ctx context.Context, userId string) (domain.UserResponse, error)
+	GetUserByName(ctx context.Context, name string) (domain.UserResponse, error)
+	GetUserByEmail(ctx context.Context, email string) (domain.UserResponse, error)
+	CheckUserExists(ctx context.Context, userId string) (bool, error)
+	CheckNameExists(ctx context.Context, name string) (bool, error)
+	CheckEmailExists(ctx context.Context, email string) (bool, error)
+	CountUsers(ctx context.Context, params domain.UserParams) (int64, error)
+	GetUserStatistics(ctx context.Context) (domain.UserStatisticsResponse, error)
+	GetUserPersonalStatistics(ctx context.Context, userId string) (domain.UserPersonalStatisticsResponse, error)
+
+	// * Export
+	ExportUserList(ctx context.Context, payload domain.ExportUserListPayload, params domain.UserParams, langCode string) ([]byte, string, error)
 }
 
-func NewUserHandler(app fiber.Router, s user.UserService) {
+type UserHandler struct {
+	Service UserService
+}
+
+func NewUserHandler(app fiber.Router, s UserService) {
 	handler := &UserHandler{
 		Service: s,
 	}
@@ -124,7 +151,7 @@ func (h *UserHandler) BulkCreateUsers(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessUsersBulkCreatedKey, users)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessUsersBulkCreatedKey, users)
 }
 
 func (h *UserHandler) CreateUser(c *fiber.Ctx) error {
@@ -162,13 +189,13 @@ func (h *UserHandler) CreateUser(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessUserCreatedKey, user)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessUserCreatedKey, user)
 }
 
 func (h *UserHandler) UpdateUser(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.UpdateUserPayload
@@ -205,13 +232,13 @@ func (h *UserHandler) UpdateUser(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserUpdatedKey, user)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserUpdatedKey, user)
 }
 
 func (h *UserHandler) UpdateCurrentUser(c *fiber.Ctx) error {
 	id, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.UpdateUserPayload
@@ -248,13 +275,13 @@ func (h *UserHandler) UpdateCurrentUser(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserUpdatedKey, user)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserUpdatedKey, user)
 }
 
 func (h *UserHandler) ChangeCurrentUserPassword(c *fiber.Ctx) error {
 	id, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.ChangePasswordPayload
@@ -266,13 +293,13 @@ func (h *UserHandler) ChangeCurrentUserPassword(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUpdatedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUpdatedKey, nil)
 }
 
 func (h *UserHandler) ChangePassword(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.ChangePasswordPayload
@@ -285,13 +312,13 @@ func (h *UserHandler) ChangePassword(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUpdatedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUpdatedKey, nil)
 }
 
 func (h *UserHandler) DeleteUser(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	err := h.Service.DeleteUser(c.Context(), id)
@@ -299,7 +326,7 @@ func (h *UserHandler) DeleteUser(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserDeletedKey, nil)
 }
 
 func (h *UserHandler) BulkDeleteUsers(c *fiber.Ctx) error {
@@ -313,7 +340,7 @@ func (h *UserHandler) BulkDeleteUsers(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUsersBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUsersBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -332,7 +359,7 @@ func (h *UserHandler) GetUsersPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessUserRetrievedKey, users, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessUserRetrievedKey, users, int(total), limit, (offset/limit)+1)
 }
 
 func (h *UserHandler) GetUsersCursor(c *fiber.Ctx) error {
@@ -356,12 +383,12 @@ func (h *UserHandler) GetUsersCursor(c *fiber.Ctx) error {
 		nextCursor = users[len(users)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessUserRetrievedKey, users, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessUserRetrievedKey, users, nextCursor, hasNextPage, limit)
 }
 func (h *UserHandler) GetUserById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	user, err := h.Service.GetUserById(c.Context(), id)
@@ -369,13 +396,13 @@ func (h *UserHandler) GetUserById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserRetrievedKey, user)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserRetrievedKey, user)
 }
 
 func (h *UserHandler) GetUserByName(c *fiber.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserNameRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserNameRequiredKey))
 	}
 
 	user, err := h.Service.GetUserByName(c.Context(), name)
@@ -383,13 +410,13 @@ func (h *UserHandler) GetUserByName(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserRetrievedByNameKey, user)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserRetrievedByNameKey, user)
 }
 
 func (h *UserHandler) GetUserByEmail(c *fiber.Ctx) error {
 	email := c.Params("email")
 	if email == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserEmailRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserEmailRequiredKey))
 	}
 
 	user, err := h.Service.GetUserByEmail(c.Context(), email)
@@ -397,13 +424,13 @@ func (h *UserHandler) GetUserByEmail(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserRetrievedByEmailKey, user)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserRetrievedByEmailKey, user)
 }
 
 func (h *UserHandler) GetCurrentUser(c *fiber.Ctx) error {
 	id, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	user, err := h.Service.GetUserById(c.Context(), id)
@@ -411,13 +438,13 @@ func (h *UserHandler) GetCurrentUser(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserRetrievedKey, user)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserRetrievedKey, user)
 }
 
 func (h *UserHandler) CheckUserExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckUserExists(c.Context(), id)
@@ -425,13 +452,13 @@ func (h *UserHandler) CheckUserExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *UserHandler) CheckNameExists(c *fiber.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserNameRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserNameRequiredKey))
 	}
 
 	exists, err := h.Service.CheckNameExists(c.Context(), name)
@@ -439,13 +466,13 @@ func (h *UserHandler) CheckNameExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserNameExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserNameExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *UserHandler) CheckEmailExists(c *fiber.Ctx) error {
 	email := c.Params("email")
 	if email == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserEmailRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserEmailRequiredKey))
 	}
 
 	exists, err := h.Service.CheckEmailExists(c.Context(), email)
@@ -453,7 +480,7 @@ func (h *UserHandler) CheckEmailExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserEmailExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserEmailExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *UserHandler) CountUsers(c *fiber.Ctx) error {
@@ -467,7 +494,7 @@ func (h *UserHandler) CountUsers(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserCountedKey, count)
 }
 
 func (h *UserHandler) GetUserStatistics(c *fiber.Ctx) error {
@@ -476,13 +503,13 @@ func (h *UserHandler) GetUserStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserStatisticsRetrievedKey, stats)
 }
 
 func (h *UserHandler) GetCurrentUserPersonalStatistics(c *fiber.Ctx) error {
 	id, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	stats, err := h.Service.GetUserPersonalStatistics(c.Context(), id)
@@ -490,7 +517,7 @@ func (h *UserHandler) GetCurrentUserPersonalStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessUserPersonalStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessUserPersonalStatisticsRetrievedKey, stats)
 }
 
 // *===========================EXPORT===========================*

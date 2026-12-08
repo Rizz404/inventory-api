@@ -5,7 +5,6 @@ import (
 	"context"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
 	"github.com/gofiber/fiber/v2"
 )
@@ -72,7 +71,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessUserCreatedKey, user)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessUserCreatedKey, user)
 }
 
 // Login godoc
@@ -99,7 +98,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessLoginKey, user)
+	return web.Success(c, fiber.StatusOK, domain.SuccessLoginKey, user)
 }
 
 // RefreshToken godoc
@@ -126,7 +125,7 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessTokenRefreshedKey, authResponse)
+	return web.Success(c, fiber.StatusOK, domain.SuccessTokenRefreshedKey, authResponse)
 }
 
 // ForgotPassword godoc
@@ -152,7 +151,7 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessResetCodeSentKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessResetCodeSentKey, nil)
 }
 
 // VerifyResetCode godoc
@@ -178,7 +177,7 @@ func (h *AuthHandler) VerifyResetCode(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessResetCodeVerifiedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessResetCodeVerifiedKey, response)
 }
 
 // ResetPassword godoc
@@ -205,7 +204,7 @@ func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessPasswordResetKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessPasswordResetKey, nil)
 }
 
 // *===========================QUERY===========================*

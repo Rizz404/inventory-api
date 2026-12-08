@@ -7,10 +7,7 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
 )
@@ -37,26 +34,6 @@ type Repository interface {
 	GetCategoryStatistics(ctx context.Context) (domain.CategoryStatistics, error)
 }
 
-// * CategoryService interface defines the contract for category business operations
-type CategoryService interface {
-	// * MUTATION
-	CreateCategory(ctx context.Context, payload *domain.CreateCategoryPayload, imageFile *multipart.FileHeader) (domain.CategoryResponse, error)
-	BulkCreateCategories(ctx context.Context, payload *domain.BulkCreateCategoriesPayload) (domain.BulkCreateCategoriesResponse, error)
-	UpdateCategory(ctx context.Context, categoryId string, payload *domain.UpdateCategoryPayload, imageFile *multipart.FileHeader, langCode string) (domain.CategoryResponse, error)
-	DeleteCategory(ctx context.Context, categoryId string) error
-	BulkDeleteCategories(ctx context.Context, payload *domain.BulkDeleteCategoriesPayload) (domain.BulkDeleteCategoriesResponse, error)
-
-	// * QUERY
-	GetCategoriesPaginated(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, int64, error)
-	GetCategoriesCursor(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, error)
-	GetCategoryById(ctx context.Context, categoryId string, langCode string) (domain.CategoryResponse, error)
-	GetCategoryByCode(ctx context.Context, categoryCode string, langCode string) (domain.CategoryResponse, error)
-	CheckCategoryExists(ctx context.Context, categoryId string) (bool, error)
-	CheckCategoryCodeExists(ctx context.Context, categoryCode string) (bool, error)
-	CountCategories(ctx context.Context, params domain.CategoryParams) (int64, error)
-	GetCategoryStatistics(ctx context.Context) (domain.CategoryStatisticsResponse, error)
-}
-
 // * NotificationService interface for creating notifications
 type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
@@ -67,18 +44,20 @@ type UserRepository interface {
 	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
+// * FileStorage uploads category images (implemented by internal/client/cloudinary)
+type FileStorage interface {
+	UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error)
+}
+
 type Service struct {
 	Repo                Repository
 	NotificationService NotificationService
 	UserRepo            UserRepository
-	CloudinaryClient    *cloudinary.Client
-	Translator          *gtranslate.Client
+	CloudinaryClient    FileStorage
+	Translator          utils.Translator
 }
 
-// * Ensure Service implements CategoryService interface
-var _ CategoryService = (*Service)(nil)
-
-func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, cloudinaryClient *cloudinary.Client, translator *gtranslate.Client) CategoryService {
+func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, cloudinaryClient FileStorage, translator utils.Translator) *Service {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,
@@ -94,7 +73,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 	if codeExists, err := s.Repo.CheckCategoryCodeExist(ctx, payload.CategoryCode); err != nil {
 		return domain.CategoryResponse{}, err
 	} else if codeExists {
-		return domain.CategoryResponse{}, domain.ErrConflictWithKey(utils.ErrCategoryCodeExistsKey)
+		return domain.CategoryResponse{}, domain.ErrConflictWithKey(domain.ErrCategoryCodeExistsKey)
 	}
 
 	// * Check if parent category exists if parentId is provided
@@ -102,7 +81,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 		if parentExists, err := s.Repo.CheckCategoryExist(ctx, *payload.ParentID); err != nil {
 			return domain.CategoryResponse{}, err
 		} else if !parentExists {
-			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(utils.ErrCategoryNotFoundKey)
+			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(domain.ErrCategoryNotFoundKey)
 		}
 	}
 
@@ -113,7 +92,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 		if s.CloudinaryClient != nil {
 			// Generate temporary category ID for image naming
 			tempCategoryID := "temp-" + ulid.Make().String()
-			uploadConfig := cloudinary.GetCategoryImageUploadConfig()
+			uploadConfig := domain.GetCategoryImageUploadConfig()
 			publicID := "category-" + tempCategoryID + "-image"
 			uploadConfig.PublicID = &publicID
 
@@ -125,7 +104,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 			}
 			imageURL = &uploadResult.SecureURL
 		} else {
-			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.ImageURL != nil {
 		// Use provided image URL from JSON/form data
@@ -160,7 +139,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 	}
 
 	// * Convert to CategoryResponse using mapper
-	return mapper.CategoryToResponse(&createdCategory, mapper.DefaultLangCode), nil
+	return domain.CategoryToResponse(&createdCategory, domain.DefaultLangCode), nil
 }
 
 func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.BulkCreateCategoriesPayload) (domain.BulkCreateCategoriesResponse, error) {
@@ -180,7 +159,7 @@ func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.Bulk
 			if parentExists, err := s.Repo.CheckCategoryExist(ctx, *catPayload.ParentID); err != nil {
 				return domain.BulkCreateCategoriesResponse{}, err
 			} else if !parentExists {
-				return domain.BulkCreateCategoriesResponse{}, domain.ErrNotFoundWithKey(utils.ErrCategoryNotFoundKey)
+				return domain.BulkCreateCategoriesResponse{}, domain.ErrNotFoundWithKey(domain.ErrCategoryNotFoundKey)
 			}
 		}
 	}
@@ -192,7 +171,7 @@ func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.Bulk
 			return domain.BulkCreateCategoriesResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateCategoriesResponse{}, domain.ErrConflictWithKey(utils.ErrCategoryCodeExistsKey)
+			return domain.BulkCreateCategoriesResponse{}, domain.ErrConflictWithKey(domain.ErrCategoryCodeExistsKey)
 		}
 	}
 
@@ -248,7 +227,7 @@ func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.Bulk
 	}
 
 	response := domain.BulkCreateCategoriesResponse{
-		Categories: mapper.CategoriesToResponses(createdCategories, mapper.DefaultLangCode),
+		Categories: domain.CategoriesToResponses(createdCategories, domain.DefaultLangCode),
 	}
 
 	return response, nil
@@ -266,7 +245,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 		if codeExists, err := s.Repo.CheckCategoryCodeExistExcluding(ctx, *payload.CategoryCode, categoryId); err != nil {
 			return domain.CategoryResponse{}, err
 		} else if codeExists {
-			return domain.CategoryResponse{}, domain.ErrConflictWithKey(utils.ErrCategoryCodeExistsKey)
+			return domain.CategoryResponse{}, domain.ErrConflictWithKey(domain.ErrCategoryCodeExistsKey)
 		}
 	}
 
@@ -275,7 +254,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 		if parentExists, err := s.Repo.CheckCategoryExist(ctx, *payload.ParentID); err != nil {
 			return domain.CategoryResponse{}, err
 		} else if !parentExists {
-			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(utils.ErrCategoryNotFoundKey)
+			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(domain.ErrCategoryNotFoundKey)
 		}
 	}
 
@@ -283,7 +262,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 	if imageFile != nil {
 		// Upload file to Cloudinary if client is available
 		if s.CloudinaryClient != nil {
-			uploadConfig := cloudinary.GetCategoryImageUploadConfig()
+			uploadConfig := domain.GetCategoryImageUploadConfig()
 			publicID := "category-" + categoryId + "-image"
 			uploadConfig.PublicID = &publicID
 			uploadConfig.Overwrite = true // Overwrite existing image
@@ -297,7 +276,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 			newImageURL := uploadResult.SecureURL
 			payload.ImageURL = &newImageURL
 		} else {
-			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.ImageURL != nil && *payload.ImageURL == "" {
 		// If imageUrl is explicitly set to empty string, delete the old image from Cloudinary
@@ -343,7 +322,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 	s.sendCategoryUpdatedNotificationToAdmins(ctx, &updatedCategory)
 
 	// * Convert to CategoryResponse using mapper with requested lang code
-	return mapper.CategoryToResponse(&updatedCategory, langCode), nil
+	return domain.CategoryToResponse(&updatedCategory, langCode), nil
 }
 
 func (s *Service) DeleteCategory(ctx context.Context, categoryId string) error {
@@ -357,7 +336,7 @@ func (s *Service) DeleteCategory(ctx context.Context, categoryId string) error {
 func (s *Service) BulkDeleteCategories(ctx context.Context, payload *domain.BulkDeleteCategoriesPayload) (domain.BulkDeleteCategoriesResponse, error) {
 	// * Validate that IDs are provided
 	if len(payload.IDS) == 0 {
-		return domain.BulkDeleteCategoriesResponse{}, domain.ErrBadRequestWithKey(utils.ErrCategoryIDRequiredKey)
+		return domain.BulkDeleteCategoriesResponse{}, domain.ErrBadRequestWithKey(domain.ErrCategoryIDRequiredKey)
 	}
 
 	// * Perform bulk delete operation
@@ -389,7 +368,7 @@ func (s *Service) GetCategoriesPaginated(ctx context.Context, params domain.Cate
 	}
 
 	// Convert Category to CategoryResponse using mapper (includes translations)
-	responses := mapper.CategoriesToResponses(categories, langCode)
+	responses := domain.CategoriesToResponses(categories, langCode)
 
 	return responses, count, nil
 }
@@ -401,7 +380,7 @@ func (s *Service) GetCategoriesCursor(ctx context.Context, params domain.Categor
 	}
 
 	// Convert Category to CategoryResponse using mapper (includes translations)
-	responses := mapper.CategoriesToResponses(categories, langCode)
+	responses := domain.CategoriesToResponses(categories, langCode)
 
 	return responses, nil
 }
@@ -413,7 +392,7 @@ func (s *Service) GetCategoryById(ctx context.Context, categoryId string, langCo
 	}
 
 	// * Convert to CategoryResponse using mapper
-	return mapper.CategoryToResponse(&category, langCode), nil
+	return domain.CategoryToResponse(&category, langCode), nil
 }
 
 func (s *Service) GetCategoryByCode(ctx context.Context, categoryCode string, langCode string) (domain.CategoryResponse, error) {
@@ -423,7 +402,7 @@ func (s *Service) GetCategoryByCode(ctx context.Context, categoryCode string, la
 	}
 
 	// * Convert to CategoryResponse using mapper
-	return mapper.CategoryToResponse(&category, langCode), nil
+	return domain.CategoryToResponse(&category, langCode), nil
 }
 
 func (s *Service) CheckCategoryExists(ctx context.Context, categoryId string) (bool, error) {
@@ -457,7 +436,7 @@ func (s *Service) GetCategoryStatistics(ctx context.Context) (domain.CategorySta
 	}
 
 	// Convert to CategoryStatisticsResponse using mapper
-	return mapper.CategoryStatisticsToResponse(&stats), nil
+	return domain.CategoryStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*

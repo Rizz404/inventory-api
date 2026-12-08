@@ -9,10 +9,7 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
 )
 
@@ -55,44 +52,6 @@ type Repository interface {
 	DeleteUnusedImages(ctx context.Context) error
 }
 
-// * AssetService interface defines the contract for asset business operations
-type AssetService interface {
-	// * MUTATION
-	CreateAsset(ctx context.Context, payload *domain.CreateAssetPayload, dataMatrixImageFile *multipart.FileHeader, langCode string) (domain.AssetResponse, error)
-	BulkCreateAssets(ctx context.Context, payload *domain.BulkCreateAssetsPayload, langCode string) (domain.BulkCreateAssetsResponse, error)
-	UpdateAsset(ctx context.Context, assetId string, payload *domain.UpdateAssetPayload, dataMatrixImageFile *multipart.FileHeader, langCode string) (domain.AssetResponse, error)
-	DeleteAsset(ctx context.Context, assetId string) error
-	BulkDeleteAssets(ctx context.Context, payload *domain.BulkDeleteAssetsPayload) (domain.BulkDeleteAssetsResponse, error)
-
-	// * QUERY
-	GetAssetsPaginated(ctx context.Context, params domain.AssetParams, langCode string) ([]domain.AssetResponse, int64, error)
-	GetAssetsCursor(ctx context.Context, params domain.AssetParams, langCode string) ([]domain.AssetResponse, error)
-	GetAssetById(ctx context.Context, assetId string, langCode string) (domain.AssetResponse, error)
-	GetAssetByAssetTag(ctx context.Context, assetTag string, langCode string) (domain.AssetResponse, error)
-	CheckAssetExists(ctx context.Context, assetId string) (bool, error)
-	CheckAssetTagExists(ctx context.Context, assetTag string) (bool, error)
-	CheckSerialNumberExists(ctx context.Context, serialNumber string) (bool, error)
-	CountAssets(ctx context.Context, params domain.AssetParams) (int64, error)
-	GetAssetStatistics(ctx context.Context) (domain.AssetStatisticsResponse, error)
-	GenerateAssetTagSuggestion(ctx context.Context, payload *domain.GenerateAssetTagPayload) (domain.GenerateAssetTagResponse, error)
-	GenerateBulkAssetTags(ctx context.Context, payload *domain.GenerateBulkAssetTagsPayload) (domain.GenerateBulkAssetTagsResponse, error)
-	UploadBulkDataMatrixImages(ctx context.Context, assetTags []string, files []*multipart.FileHeader) (domain.UploadBulkDataMatrixResponse, error)
-	DeleteBulkDataMatrixImages(ctx context.Context, payload *domain.DeleteBulkDataMatrixPayload) (domain.DeleteBulkDataMatrixResponse, error)
-
-	// * TEMPLATE IMAGES (For Bulk Create)
-	UploadTemplateImages(ctx context.Context, files []*multipart.FileHeader) (domain.UploadTemplateImagesResponse, error)
-
-	// * ASSET IMAGES
-	GetAvailableAssetImages(ctx context.Context, limit int, cursor string) ([]domain.ImageResponse, error)
-	UploadBulkAssetImages(ctx context.Context, assetIds []string, files []*multipart.FileHeader) (domain.UploadBulkAssetImagesResponse, error)
-	DeleteBulkAssetImages(ctx context.Context, payload *domain.DeleteBulkAssetImagesPayload) (domain.DeleteBulkAssetImagesResponse, error)
-
-	// * EXPORT
-	ExportAssetList(ctx context.Context, payload *domain.ExportAssetListPayload, langCode string) ([]byte, string, error)
-	ExportAssetStatistics(ctx context.Context, langCode string) ([]byte, string, error)
-	ExportAssetDataMatrix(ctx context.Context, payload *domain.ExportAssetDataMatrixPayload, langCode string) ([]byte, string, error)
-}
-
 // * NotificationService interface for creating notifications
 type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
@@ -108,18 +67,25 @@ type UserRepository interface {
 	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
+// * FileStorage uploads and deletes asset files (implemented by internal/client/cloudinary)
+type FileStorage interface {
+	UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error)
+	UploadMultipleFiles(ctx context.Context, files []*multipart.FileHeader, baseConfig domain.UploadConfig) (*domain.MultiUploadResult, error)
+	UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*multipart.FileHeader, publicIDs []string, baseConfig domain.UploadConfig) (*domain.MultiUploadResult, error)
+	DeleteFile(ctx context.Context, publicID string) error
+	DeleteMultipleFiles(ctx context.Context, publicIDs []string) (int, []string, error)
+	ExtractPublicID(url string) string
+}
+
 type Service struct {
 	Repo                Repository
-	CloudinaryClient    *cloudinary.Client
+	CloudinaryClient    FileStorage
 	NotificationService NotificationService
 	CategoryService     CategoryService
 	UserRepo            UserRepository
 }
 
-// * Ensure Service implements AssetService interface
-var _ AssetService = (*Service)(nil)
-
-func NewService(r Repository, cloudinaryClient *cloudinary.Client, notificationService NotificationService, categoryService CategoryService, userRepo UserRepository) AssetService {
+func NewService(r Repository, cloudinaryClient FileStorage, notificationService NotificationService, categoryService CategoryService, userRepo UserRepository) *Service {
 	return &Service{
 		Repo:                r,
 		CloudinaryClient:    cloudinaryClient,
@@ -135,7 +101,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 	if tagExists, err := s.Repo.CheckAssetTagExists(ctx, payload.AssetTag); err != nil {
 		return domain.AssetResponse{}, err
 	} else if tagExists {
-		return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+		return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 	}
 
 	// * Check if serial number already exists (if provided)
@@ -143,7 +109,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 		if serialExists, err := s.Repo.CheckSerialNumberExists(ctx, *payload.SerialNumber); err != nil {
 			return domain.AssetResponse{}, err
 		} else if serialExists {
-			return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+			return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 		}
 	}
 
@@ -164,7 +130,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 		if s.CloudinaryClient != nil {
 			// Generate ULID for unique filename
 			ulidStr := ulid.Make().String()
-			uploadConfig := cloudinary.GetDataMatrixImageUploadConfig()
+			uploadConfig := domain.GetDataMatrixImageUploadConfig()
 			// Naming pattern: {assetTag}_{ulid}
 			publicID := fmt.Sprintf("%s_%s", payload.AssetTag, ulidStr)
 			uploadConfig.PublicID = &publicID
@@ -177,7 +143,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 			}
 			dataMatrixImageURL = uploadResult.SecureURL
 		} else {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.DataMatrixImageUrl != nil {
 		// Use provided data matrix image URL from JSON/form data
@@ -243,7 +209,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 	}
 
 	// * Convert to AssetResponse using mapper
-	return mapper.AssetToResponse(&createdAsset, langCode), nil
+	return domain.AssetToResponse(&createdAsset, langCode), nil
 }
 
 func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCreateAssetsPayload, langCode string) (domain.BulkCreateAssetsResponse, error) {
@@ -255,13 +221,13 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 	serialSeen := make(map[string]struct{})
 	for _, assetPayload := range payload.Assets {
 		if _, exists := assetTagSeen[assetPayload.AssetTag]; exists {
-			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 		}
 		assetTagSeen[assetPayload.AssetTag] = struct{}{}
 
 		if assetPayload.SerialNumber != nil && *assetPayload.SerialNumber != "" {
 			if _, exists := serialSeen[*assetPayload.SerialNumber]; exists {
-				return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+				return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 			}
 			serialSeen[*assetPayload.SerialNumber] = struct{}{}
 		}
@@ -273,7 +239,7 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 			return domain.BulkCreateAssetsResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 		}
 	}
 
@@ -283,7 +249,7 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 			return domain.BulkCreateAssetsResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 		}
 	}
 
@@ -361,7 +327,7 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 	}
 
 	response := domain.BulkCreateAssetsResponse{
-		Assets: mapper.AssetsToResponses(createdAssets, langCode),
+		Assets: domain.AssetsToResponses(createdAssets, langCode),
 	}
 
 	return response, nil
@@ -377,10 +343,10 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 	// * Validate: if category changes, asset tag and data matrix must be provided
 	if payload.CategoryID != nil && *payload.CategoryID != existingAsset.CategoryID {
 		if payload.AssetTag == nil || *payload.AssetTag == "" {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrAssetTagRequiredWhenCategoryChangesKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrAssetTagRequiredWhenCategoryChangesKey)
 		}
 		if dataMatrixImageFile == nil {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrDataMatrixRequiredWhenCategoryChangesKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrDataMatrixRequiredWhenCategoryChangesKey)
 		}
 	}
 
@@ -389,7 +355,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 		if tagExists, err := s.Repo.CheckAssetTagExistsExcluding(ctx, *payload.AssetTag, assetId); err != nil {
 			return domain.AssetResponse{}, err
 		} else if tagExists {
-			return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+			return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 		}
 	}
 
@@ -398,7 +364,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 		if serialExists, err := s.Repo.CheckSerialNumberExistsExcluding(ctx, *payload.SerialNumber, assetId); err != nil {
 			return domain.AssetResponse{}, err
 		} else if serialExists {
-			return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+			return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 		}
 	}
 
@@ -428,7 +394,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 		if s.CloudinaryClient != nil {
 			// Generate ULID for unique filename
 			ulidStr := ulid.Make().String()
-			uploadConfig := cloudinary.GetDataMatrixImageUploadConfig()
+			uploadConfig := domain.GetDataMatrixImageUploadConfig()
 			// Use asset tag from existing asset or payload
 			assetTag := existingAsset.AssetTag
 			if payload.AssetTag != nil {
@@ -447,7 +413,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 			payload.DataMatrixImageUrl = &uploadResult.SecureURL
 			shouldDeleteOldImage = true
 		} else {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.DataMatrixImageUrl != nil {
 		// Handle data matrix image URL changes from JSON/form data
@@ -477,7 +443,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 	// * Send notifications for changes
 	go s.sendUpdateNotifications(context.Background(), &existingAsset, &updatedAsset, payload)
 
-	return mapper.AssetToResponse(&updatedAsset, langCode), nil
+	return domain.AssetToResponse(&updatedAsset, langCode), nil
 }
 
 func (s *Service) DeleteAsset(ctx context.Context, assetId string) error {
@@ -489,7 +455,7 @@ func (s *Service) DeleteAsset(ctx context.Context, assetId string) error {
 
 	// * Delete data matrix image from Cloudinary if exists
 	if asset.DataMatrixImageUrl != "" && s.CloudinaryClient != nil {
-		publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
+		publicID := s.CloudinaryClient.ExtractPublicID(asset.DataMatrixImageUrl)
 		if publicID != "" {
 			if err := s.CloudinaryClient.DeleteFile(ctx, publicID); err != nil {
 				log.Printf("Warning: Failed to delete data matrix image from Cloudinary for asset %s: %v", assetId, err)
@@ -509,7 +475,7 @@ func (s *Service) DeleteAsset(ctx context.Context, assetId string) error {
 func (s *Service) BulkDeleteAssets(ctx context.Context, payload *domain.BulkDeleteAssetsPayload) (domain.BulkDeleteAssetsResponse, error) {
 	// * Validate that IDs are provided
 	if len(payload.IDS) == 0 {
-		return domain.BulkDeleteAssetsResponse{}, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey)
+		return domain.BulkDeleteAssetsResponse{}, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey)
 	}
 
 	// * Get assets data to retrieve data matrix image URLs before deletion
@@ -522,7 +488,7 @@ func (s *Service) BulkDeleteAssets(ctx context.Context, payload *domain.BulkDele
 				continue
 			}
 			if asset.DataMatrixImageUrl != "" {
-				publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
+				publicID := s.CloudinaryClient.ExtractPublicID(asset.DataMatrixImageUrl)
 				if publicID != "" {
 					publicIDsToDelete = append(publicIDsToDelete, publicID)
 				}
@@ -571,7 +537,7 @@ func (s *Service) GetAssetsPaginated(ctx context.Context, params domain.AssetPar
 		return nil, 0, err
 	}
 
-	return mapper.AssetsToResponses(assets, langCode), count, nil
+	return domain.AssetsToResponses(assets, langCode), count, nil
 }
 
 func (s *Service) GetAssetsCursor(ctx context.Context, params domain.AssetParams, langCode string) ([]domain.AssetResponse, error) {
@@ -580,7 +546,7 @@ func (s *Service) GetAssetsCursor(ctx context.Context, params domain.AssetParams
 		return nil, err
 	}
 
-	return mapper.AssetsToResponses(assets, langCode), nil
+	return domain.AssetsToResponses(assets, langCode), nil
 }
 
 func (s *Service) GetAssetById(ctx context.Context, assetId string, langCode string) (domain.AssetResponse, error) {
@@ -589,7 +555,7 @@ func (s *Service) GetAssetById(ctx context.Context, assetId string, langCode str
 		return domain.AssetResponse{}, err
 	}
 
-	return mapper.AssetToResponse(&asset, langCode), nil
+	return domain.AssetToResponse(&asset, langCode), nil
 }
 
 func (s *Service) GetAssetByAssetTag(ctx context.Context, assetTag string, langCode string) (domain.AssetResponse, error) {
@@ -598,7 +564,7 @@ func (s *Service) GetAssetByAssetTag(ctx context.Context, assetTag string, langC
 		return domain.AssetResponse{}, err
 	}
 
-	return mapper.AssetToResponse(&asset, langCode), nil
+	return domain.AssetToResponse(&asset, langCode), nil
 }
 
 func (s *Service) CheckAssetExists(ctx context.Context, assetId string) (bool, error) {
@@ -638,7 +604,7 @@ func (s *Service) GetAssetStatistics(ctx context.Context) (domain.AssetStatistic
 	if err != nil {
 		return domain.AssetStatisticsResponse{}, err
 	}
-	return mapper.AssetStatisticsToResponse(&stats), nil
+	return domain.AssetStatisticsToResponse(&stats), nil
 }
 
 // GenerateAssetTagSuggestion generates a suggested asset tag based on category code
@@ -764,7 +730,7 @@ func (s *Service) UploadBulkDataMatrixImages(ctx context.Context, assetTags []st
 	}
 
 	// Get bulk upload config for data matrix images
-	baseConfig := cloudinary.GetBulkDataMatrixImageUploadConfig()
+	baseConfig := domain.GetBulkDataMatrixImageUploadConfig()
 
 	log.Printf("Starting bulk upload of %d files to Cloudinary", len(files))
 
@@ -849,7 +815,7 @@ func (s *Service) DeleteBulkDataMatrixImages(ctx context.Context, payload *domai
 		}
 
 		// Extract public ID from Cloudinary URL
-		publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
+		publicID := s.CloudinaryClient.ExtractPublicID(asset.DataMatrixImageUrl)
 		if publicID == "" {
 			failedTags = append(failedTags, tag)
 			log.Printf("Failed to extract public ID from URL for tag %s", tag)
@@ -899,7 +865,7 @@ func (s *Service) uploadAndAttachAssetImages(ctx context.Context, assetID string
 	}
 
 	// Get upload config for asset images
-	uploadConfig := cloudinary.GetAssetImageUploadConfig()
+	uploadConfig := domain.GetAssetImageUploadConfig()
 
 	log.Printf("Starting upload of %d asset images to Cloudinary", len(imageFiles))
 
@@ -983,7 +949,7 @@ func (s *Service) UploadTemplateImages(ctx context.Context, files []*multipart.F
 	}
 
 	// Get upload config for template images (same folder as regular asset images)
-	uploadConfig := cloudinary.GetAssetImageUploadConfig()
+	uploadConfig := domain.GetAssetImageUploadConfig()
 	// No need to override folder, use default sigma-asset/assets
 
 	log.Printf("Starting upload of %d template images to Cloudinary", len(files))
@@ -1051,7 +1017,7 @@ func (s *Service) attachImageUrlsToAsset(ctx context.Context, assetID string, im
 
 	for i, imageUrl := range imageUrls {
 		// Extract public_id from Cloudinary URL for lookup
-		publicID := cloudinary.ExtractPublicIDFromURL(imageUrl)
+		publicID := s.CloudinaryClient.ExtractPublicID(imageUrl)
 		if publicID == "" {
 			log.Printf("Failed to extract public_id from URL: %s", imageUrl)
 			continue
@@ -1138,7 +1104,7 @@ func (s *Service) UploadBulkAssetImages(ctx context.Context, assetIds []string, 
 	}
 
 	// Get upload config
-	uploadConfig := cloudinary.GetAssetImageUploadConfig()
+	uploadConfig := domain.GetAssetImageUploadConfig()
 
 	// Upload all files to Cloudinary
 	uploadResult, err := s.CloudinaryClient.UploadMultipleFiles(ctx, files, uploadConfig)

@@ -13,11 +13,11 @@ import (
 
 // MaintenanceScheduleSeeder handles maintenance schedule data seeding
 type MaintenanceScheduleSeeder struct {
-	maintenanceScheduleService maintenance_schedule.MaintenanceScheduleService
+	maintenanceScheduleService *maintenance_schedule.Service
 }
 
 // NewMaintenanceScheduleSeeder creates a new maintenance schedule seeder
-func NewMaintenanceScheduleSeeder(maintenanceScheduleService maintenance_schedule.MaintenanceScheduleService) *MaintenanceScheduleSeeder {
+func NewMaintenanceScheduleSeeder(maintenanceScheduleService *maintenance_schedule.Service) *MaintenanceScheduleSeeder {
 	return &MaintenanceScheduleSeeder{
 		maintenanceScheduleService: maintenanceScheduleService,
 	}

@@ -18,3 +18,6 @@ type PaginationOptions struct {
 	Offset int    `json:"offset" example:"0"`
 	Cursor string `json:"cursor,omitempty" example:"01ARZ3NDEKTSV4RRFFQ69G5FAV"`
 }
+
+// * DefaultLangCode is the fallback language for localized responses
+const DefaultLangCode = "id-ID"

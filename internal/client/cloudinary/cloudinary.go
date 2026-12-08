@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Rizz404/inventory-api/domain"
 	"github.com/cloudinary/cloudinary-go/v2"
 	"github.com/cloudinary/cloudinary-go/v2/api"
 	"github.com/cloudinary/cloudinary-go/v2/api/admin"
@@ -15,39 +16,6 @@ import (
 
 type Client struct {
 	cld *cloudinary.Cloudinary
-}
-
-type UploadConfig struct {
-	AllowedTypes   []string `json:"allowedTypes"`   // e.g., ["image/jpeg", "image/png", "image/gif"]
-	FolderName     string   `json:"folderName"`     // e.g., "avatars", "documents"
-	InputName      string   `json:"inputName"`      // e.g., "avatar", "file"
-	MaxFiles       int      `json:"maxFiles"`       // Maximum number of files for multiple upload
-	MaxFileSize    int64    `json:"maxFileSize"`    // Maximum file size in bytes (e.g., 5MB = 5*1024*1024)
-	PublicID       *string  `json:"publicId"`       // Optional custom public ID
-	Overwrite      bool     `json:"overwrite"`      // Whether to overwrite existing files
-	Transformation string   `json:"transformation"` // Incoming transformation applied to original (e.g., "w_1920,c_limit/f_webp,q_auto")
-}
-
-type UploadResult struct {
-	PublicID     string `json:"publicId"`
-	URL          string `json:"url"`
-	SecureURL    string `json:"secureUrl"`
-	Format       string `json:"format"`
-	ResourceType string `json:"resourceType"`
-	Bytes        int    `json:"bytes"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	OriginalName string `json:"originalName"`
-}
-
-type MultiUploadResult struct {
-	Results []UploadResult `json:"results"`
-	Failed  []UploadError  `json:"failed"`
-}
-
-type UploadError struct {
-	FileName string `json:"fileName"`
-	Error    string `json:"error"`
 }
 
 // NewClient creates a new Cloudinary client
@@ -75,7 +43,7 @@ func NewClientFromURL(cloudinaryURL string) (*Client, error) {
 }
 
 // UploadSingleFile uploads a single file to Cloudinary
-func (c *Client) UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config UploadConfig) (*UploadResult, error) {
+func (c *Client) UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error) {
 	// Validate file type
 	if err := c.validateFileType(file, config.AllowedTypes); err != nil {
 		return nil, err
@@ -117,7 +85,7 @@ func (c *Client) UploadSingleFile(ctx context.Context, file *multipart.FileHeade
 		return nil, fmt.Errorf("failed to upload file to cloudinary: %w", err)
 	}
 
-	return &UploadResult{
+	return &domain.UploadResult{
 		PublicID:     result.PublicID,
 		URL:          result.URL,
 		SecureURL:    result.SecureURL,
@@ -132,7 +100,7 @@ func (c *Client) UploadSingleFile(ctx context.Context, file *multipart.FileHeade
 
 // UploadMultipleFiles uploads multiple files to Cloudinary (framework-agnostic)
 // For each file, you can customize the PublicID by modifying baseConfig before calling
-func (c *Client) UploadMultipleFiles(ctx context.Context, files []*multipart.FileHeader, baseConfig UploadConfig) (*MultiUploadResult, error) {
+func (c *Client) UploadMultipleFiles(ctx context.Context, files []*multipart.FileHeader, baseConfig domain.UploadConfig) (*domain.MultiUploadResult, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no files provided")
 	}
@@ -142,16 +110,16 @@ func (c *Client) UploadMultipleFiles(ctx context.Context, files []*multipart.Fil
 		return nil, fmt.Errorf("too many files: got %d, max allowed %d", len(files), baseConfig.MaxFiles)
 	}
 
-	result := &MultiUploadResult{
-		Results: make([]UploadResult, 0, len(files)),
-		Failed:  make([]UploadError, 0),
+	result := &domain.MultiUploadResult{
+		Results: make([]domain.UploadResult, 0, len(files)),
+		Failed:  make([]domain.UploadError, 0),
 	}
 
 	// Upload each file with the base config
 	for _, file := range files {
 		uploadResult, err := c.UploadSingleFile(ctx, file, baseConfig)
 		if err != nil {
-			result.Failed = append(result.Failed, UploadError{
+			result.Failed = append(result.Failed, domain.UploadError{
 				FileName: file.Filename,
 				Error:    err.Error(),
 			})
@@ -171,7 +139,7 @@ func (c *Client) UploadMultipleFiles(ctx context.Context, files []*multipart.Fil
 
 // UploadMultipleFilesWithPublicIDs uploads multiple files with custom public IDs for each file
 // This is more efficient than calling UploadSingleFile in a loop when you need different public IDs
-func (c *Client) UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*multipart.FileHeader, publicIDs []string, baseConfig UploadConfig) (*MultiUploadResult, error) {
+func (c *Client) UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*multipart.FileHeader, publicIDs []string, baseConfig domain.UploadConfig) (*domain.MultiUploadResult, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no files provided")
 	}
@@ -185,9 +153,9 @@ func (c *Client) UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*
 		return nil, fmt.Errorf("too many files: got %d, max allowed %d", len(files), baseConfig.MaxFiles)
 	}
 
-	result := &MultiUploadResult{
-		Results: make([]UploadResult, 0, len(files)),
-		Failed:  make([]UploadError, 0),
+	result := &domain.MultiUploadResult{
+		Results: make([]domain.UploadResult, 0, len(files)),
+		Failed:  make([]domain.UploadError, 0),
 	}
 
 	// Upload each file with its corresponding public ID
@@ -198,7 +166,7 @@ func (c *Client) UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*
 
 		uploadResult, err := c.UploadSingleFile(ctx, file, fileConfig)
 		if err != nil {
-			result.Failed = append(result.Failed, UploadError{
+			result.Failed = append(result.Failed, domain.UploadError{
 				FileName: file.Filename,
 				Error:    err.Error(),
 			})
@@ -251,7 +219,7 @@ func (c *Client) DeleteMultipleFiles(ctx context.Context, publicIDs []string) (i
 }
 
 // GetFileInfo gets file information from Cloudinary
-func (c *Client) GetFileInfo(ctx context.Context, publicID string) (*UploadResult, error) {
+func (c *Client) GetFileInfo(ctx context.Context, publicID string) (*domain.UploadResult, error) {
 	result, err := c.cld.Admin.Asset(ctx, admin.AssetParams{
 		PublicID: publicID,
 	})
@@ -259,7 +227,7 @@ func (c *Client) GetFileInfo(ctx context.Context, publicID string) (*UploadResul
 		return nil, fmt.Errorf("failed to get file info from cloudinary: %w", err)
 	}
 
-	return &UploadResult{
+	return &domain.UploadResult{
 		PublicID:     result.PublicID,
 		URL:          result.URL,
 		SecureURL:    result.SecureURL,
@@ -323,152 +291,6 @@ func (c *Client) GenerateTransformationURL(publicID string, transformations stri
 	return urlString, nil
 }
 
-// GetAvatarUploadConfig returns a pre-configured upload config for user avatars
-// * Incoming transformation: resize max 500px + WebP + auto quality
-// * Original stored optimized, ~70-80% smaller
-func GetAvatarUploadConfig() UploadConfig {
-	return UploadConfig{
-		AllowedTypes: []string{
-			".jpg",
-			".jpeg",
-			".png",
-			".gif",
-			".webp",
-			".bmp",
-			".tiff",
-			".tif",
-			".svg",
-			".ico",
-			".heic",
-			".heif",
-			".avif",
-		},
-		FolderName:     "sigma-asset/avatars",
-		InputName:      "avatar",
-		MaxFiles:       1,
-		MaxFileSize:    10 * 1024 * 1024, // 10MB
-		Overwrite:      true,
-		Transformation: "w_500,c_limit/f_webp,q_auto", // Resize max 500px + WebP + auto quality
-	}
-}
-
-// GetDataMatrixImageUploadConfig returns a pre-configured upload config for asset data matrix images
-// * Incoming transformation: keep PNG for barcode clarity + best quality compression
-// * Original stored optimized while maintaining scanability
-func GetDataMatrixImageUploadConfig() UploadConfig {
-	return UploadConfig{
-		AllowedTypes: []string{
-			".jpg",
-			".jpeg",
-			".png",
-			".gif",
-			".webp",
-			".bmp",
-			".tiff",
-			".tif",
-			".svg",
-			".avif",
-		},
-		FolderName:     "sigma-asset/datamatrix",
-		InputName:      "dataMatrixImage",
-		MaxFiles:       1,
-		MaxFileSize:    2 * 1024 * 1024, // 2MB
-		Overwrite:      true,
-		Transformation: "f_png,q_auto:best", // Keep PNG for barcode clarity + best quality compression
-	}
-}
-
-// GetBulkDataMatrixImageUploadConfig returns a pre-configured upload config for bulk data matrix images
-// * Incoming transformation: keep PNG for barcode clarity + best quality compression
-func GetBulkDataMatrixImageUploadConfig() UploadConfig {
-	return UploadConfig{
-		AllowedTypes: []string{
-			".jpg",
-			".jpeg",
-			".png",
-			".gif",
-			".webp",
-			".bmp",
-			".tiff",
-			".tif",
-			".svg",
-			".avif",
-		},
-		FolderName:     "sigma-asset/datamatrix",
-		InputName:      "dataMatrixImages",
-		MaxFiles:       0,                // No limit for bulk upload
-		MaxFileSize:    10 * 1024 * 1024, // 10MB per file
-		Overwrite:      true,
-		Transformation: "f_png,q_auto:best", // Keep PNG for barcode clarity
-	}
-}
-
-// GetDocumentUploadConfig returns a pre-configured upload config for documents
-// * Incoming transformation: auto format + quality for images, PDFs unchanged
-func GetDocumentUploadConfig() UploadConfig {
-	return UploadConfig{
-		AllowedTypes: []string{
-			".pdf",
-			".jpg",
-			".jpeg",
-			".png",
-			".gif",
-			".webp",
-			".tiff",
-			".tif",
-			".bmp",
-		},
-		FolderName:     "sigma-asset/documents",
-		InputName:      "documents",
-		MaxFiles:       10,
-		MaxFileSize:    10 * 1024 * 1024, // 10MB
-		Overwrite:      false,
-		Transformation: "f_auto,q_auto", // Auto format + quality for images
-	}
-}
-
-// GetCategoryImageUploadConfig returns a pre-configured upload config for category images
-// * Incoming transformation: resize to max 800px + WebP + auto quality
-// * Original stored optimized, ~75-85% smaller
-func GetCategoryImageUploadConfig() UploadConfig {
-	return UploadConfig{
-		AllowedTypes: []string{
-			".jpg",
-			".jpeg",
-			".png",
-			".gif",
-			".webp",
-		},
-		FolderName:     "sigma-asset/categories",
-		InputName:      "image",
-		MaxFiles:       1,
-		MaxFileSize:    10 * 1024 * 1024, // 10MB
-		Overwrite:      false,
-		Transformation: "w_800,c_limit/f_webp,q_auto", // Resize max 800px + WebP + auto quality
-	}
-}
-
-// GetAssetImageUploadConfig returns a pre-configured upload config for asset images
-// * Incoming transformation: resize to max 1920px + WebP + auto quality
-// * Original stored optimized, ~70-80% smaller
-func GetAssetImageUploadConfig() UploadConfig {
-	return UploadConfig{
-		AllowedTypes: []string{
-			".jpg",
-			".jpeg",
-			".png",
-			".gif",
-			".webp",
-		},
-		FolderName:     "sigma-asset/assets",
-		InputName:      "images",
-		MaxFiles:       10,               // Allow up to 10 images per asset
-		MaxFileSize:    10 * 1024 * 1024, // 10MB per image
-		Overwrite:      false,
-		Transformation: "w_1920,c_limit/f_webp,q_auto", // Resize max 1920px + WebP + auto quality
-	}
-}
-
 // ExtractPublicIDFromURL extracts the public ID from a Cloudinary URL
 // Example: https://res.cloudinary.com/demo/image/upload/v1234567890/sigma-asset/datamatrix/ASSET-001_01HQXXX.jpg
 // Returns: sigma-asset/datamatrix/ASSET-001_01HQXXX
@@ -510,4 +332,9 @@ func ExtractPublicIDFromURL(url string) string {
 	}
 
 	return strings.Join(pathParts, "/")
+}
+
+// ExtractPublicID extracts the public ID from a URL served by this client
+func (c *Client) ExtractPublicID(url string) string {
+	return ExtractPublicIDFromURL(url)
 }

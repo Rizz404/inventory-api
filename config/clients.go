@@ -25,3 +25,14 @@ func InitializeClients() *Clients {
 		Translator: client.InitGTranslate(),
 	}
 }
+
+// Optional converts a client pointer to interface I, keeping a nil pointer as a nil interface.
+// A typed nil stored in an interface is non-nil and would bypass the services' `!= nil` guards.
+func Optional[I any, P comparable](p P) I {
+	var zero P
+	if p == zero {
+		var none I
+		return none
+	}
+	return any(p).(I)
+}

@@ -5,8 +5,6 @@ import (
 	"log"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/fcm"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 )
 
 // * Repository interface defines the contract for notification data operations
@@ -33,35 +31,18 @@ type UserRepository interface {
 	GetUserById(ctx context.Context, userId string) (domain.User, error)
 }
 
-// * NotificationService interface defines the contract for notification business operations
-type NotificationService interface {
-	// * MUTATION
-	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
-	UpdateNotification(ctx context.Context, notificationId string, payload *domain.UpdateNotificationPayload, langCode string) (domain.NotificationResponse, error)
-	DeleteNotification(ctx context.Context, notificationId string) error
-	BulkCreateNotifications(ctx context.Context, payload *domain.BulkCreateNotificationsPayload) (domain.BulkCreateNotificationsResponse, error)
-	BulkDeleteNotifications(ctx context.Context, payload *domain.BulkDeleteNotificationsPayload) (domain.BulkDeleteNotificationsResponse, error)
-	MarkNotifications(ctx context.Context, userId string, notificationIds []string, isRead bool) error
-
-	// * QUERY
-	GetNotificationsPaginated(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, int64, error)
-	GetNotificationsCursor(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, error)
-	GetNotificationById(ctx context.Context, notificationId string, langCode string) (domain.NotificationResponse, error)
-	CheckNotificationExists(ctx context.Context, notificationId string) (bool, error)
-	CountNotifications(ctx context.Context, params domain.NotificationParams) (int64, error)
-	GetNotificationStatistics(ctx context.Context) (domain.NotificationStatisticsResponse, error)
+// * PushSender delivers push notifications (implemented by internal/client/fcm)
+type PushSender interface {
+	SendToToken(ctx context.Context, notification *domain.PushNotification) (string, error)
 }
 
 type Service struct {
 	Repo      Repository
 	UserRepo  UserRepository
-	FCMClient *fcm.Client
+	FCMClient PushSender
 }
 
-// * Ensure Service implements NotificationService interface
-var _ NotificationService = (*Service)(nil)
-
-func NewService(r Repository, userRepo UserRepository, fcmClient *fcm.Client) NotificationService {
+func NewService(r Repository, userRepo UserRepository, fcmClient PushSender) *Service {
 	return &Service{
 		Repo:      r,
 		UserRepo:  userRepo,
@@ -102,7 +83,7 @@ func (s *Service) CreateNotification(ctx context.Context, payload *domain.Create
 	go s.sendFCMNotification(context.Background(), &createdNotification)
 
 	// * Convert to NotificationResponse using mapper
-	return mapper.NotificationToResponse(&createdNotification, mapper.DefaultLangCode), nil
+	return domain.NotificationToResponse(&createdNotification, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateNotification(ctx context.Context, notificationId string, payload *domain.UpdateNotificationPayload, langCode string) (domain.NotificationResponse, error) {
@@ -118,7 +99,7 @@ func (s *Service) UpdateNotification(ctx context.Context, notificationId string,
 	}
 
 	// * Convert to NotificationResponse using mapper with requested lang code
-	return mapper.NotificationToResponse(&updatedNotification, langCode), nil
+	return domain.NotificationToResponse(&updatedNotification, langCode), nil
 }
 
 func (s *Service) DeleteNotification(ctx context.Context, notificationId string) error {
@@ -182,7 +163,7 @@ func (s *Service) BulkCreateNotifications(ctx context.Context, payload *domain.B
 
 	// * Convert to responses
 	response := domain.BulkCreateNotificationsResponse{
-		Notifications: mapper.NotificationsToResponses(created, mapper.DefaultLangCode),
+		Notifications: domain.NotificationsToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -230,7 +211,7 @@ func (s *Service) GetNotificationsPaginated(ctx context.Context, params domain.N
 	}
 
 	// Convert Notification to NotificationResponse using mapper (includes translations)
-	responses := mapper.NotificationsToResponses(notifications, langCode)
+	responses := domain.NotificationsToResponses(notifications, langCode)
 
 	return responses, count, nil
 }
@@ -242,7 +223,7 @@ func (s *Service) GetNotificationsCursor(ctx context.Context, params domain.Noti
 	}
 
 	// Convert Notification to NotificationResponse using mapper (includes translations)
-	responses := mapper.NotificationsToResponses(notifications, langCode)
+	responses := domain.NotificationsToResponses(notifications, langCode)
 
 	return responses, nil
 }
@@ -254,7 +235,7 @@ func (s *Service) GetNotificationById(ctx context.Context, notificationId string
 	}
 
 	// * Convert to NotificationResponse using mapper
-	return mapper.NotificationToResponse(&notification, langCode), nil
+	return domain.NotificationToResponse(&notification, langCode), nil
 }
 
 func (s *Service) CheckNotificationExists(ctx context.Context, notificationId string) (bool, error) {
@@ -280,7 +261,7 @@ func (s *Service) GetNotificationStatistics(ctx context.Context) (domain.Notific
 	}
 
 	// Convert to NotificationStatisticsResponse using mapper
-	return mapper.NotificationStatisticsToResponse(&stats), nil
+	return domain.NotificationStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*
@@ -326,7 +307,7 @@ func (s *Service) sendFCMNotification(ctx context.Context, notification *domain.
 	}
 
 	// * Prepare FCM notification data
-	fcmNotification := &fcm.PushNotification{
+	fcmNotification := &domain.PushNotification{
 		Token:    *user.FCMToken,
 		Title:    title,
 		Body:     message,

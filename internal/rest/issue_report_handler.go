@@ -1,22 +1,40 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/issue_report"
 	"github.com/gofiber/fiber/v2"
 )
 
-type IssueReportHandler struct {
-	Service issue_report.IssueReportService
+// * IssueReportService interface defines the contract for issue report business operations
+type IssueReportService interface {
+	// * MUTATION
+	CreateIssueReport(ctx context.Context, payload *domain.CreateIssueReportPayload, reportedBy string) (domain.IssueReportResponse, error)
+	UpdateIssueReport(ctx context.Context, issueReportId string, payload *domain.UpdateIssueReportPayload, langCode string) (domain.IssueReportResponse, error)
+	DeleteIssueReport(ctx context.Context, issueReportId string) error
+	BulkCreateIssueReports(ctx context.Context, payload *domain.BulkCreateIssueReportsPayload, reportedBy string) (domain.BulkCreateIssueReportsResponse, error)
+	BulkDeleteIssueReports(ctx context.Context, payload *domain.BulkDeleteIssueReportsPayload) (domain.BulkDeleteIssueReportsResponse, error)
+
+	// * QUERY
+	GetIssueReportsPaginated(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, int64, error)
+	GetIssueReportsCursor(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, error)
+	GetIssueReportById(ctx context.Context, issueReportId string, langCode string) (domain.IssueReportResponse, error)
+	CheckIssueReportExists(ctx context.Context, issueReportId string) (bool, error)
+	CountIssueReports(ctx context.Context, params domain.IssueReportParams) (int64, error)
+	GetIssueReportStatistics(ctx context.Context) (domain.IssueReportStatisticsResponse, error)
+	ExportIssueReportList(ctx context.Context, payload domain.ExportIssueReportListPayload, params domain.IssueReportParams, langCode string) ([]byte, string, error)
 }
 
-func NewIssueReportHandler(app fiber.Router, s issue_report.IssueReportService) {
+type IssueReportHandler struct {
+	Service IssueReportService
+}
+
+func NewIssueReportHandler(app fiber.Router, s IssueReportService) {
 	handler := &IssueReportHandler{
 		Service: s,
 	}
@@ -151,7 +169,7 @@ func (h *IssueReportHandler) parseIssueReportFiltersAndSort(c *fiber.Ctx) (domai
 func (h *IssueReportHandler) BulkCreateIssueReports(c *fiber.Ctx) error {
 	reporterID, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.BulkCreateIssueReportsPayload
@@ -164,13 +182,13 @@ func (h *IssueReportHandler) BulkCreateIssueReports(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessIssueReportsBulkCreatedKey, issueReports)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessIssueReportsBulkCreatedKey, issueReports)
 }
 
 func (h *IssueReportHandler) CreateIssueReport(c *fiber.Ctx) error {
 	reporterID, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	var payload domain.CreateIssueReportPayload
@@ -183,13 +201,13 @@ func (h *IssueReportHandler) CreateIssueReport(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessIssueReportCreatedKey, issueReport)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessIssueReportCreatedKey, issueReport)
 }
 
 func (h *IssueReportHandler) UpdateIssueReport(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrIssueReportIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrIssueReportIDRequiredKey))
 	}
 
 	var payload domain.UpdateIssueReportPayload
@@ -201,7 +219,7 @@ func (h *IssueReportHandler) UpdateIssueReport(c *fiber.Ctx) error {
 	if payload.Status != nil && *payload.Status == domain.IssueStatusResolved && payload.ResolvedBy == nil {
 		userID, ok := web.GetUserIDFromContext(c)
 		if !ok {
-			return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+			return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 		}
 		payload.ResolvedBy = &userID
 	}
@@ -214,13 +232,13 @@ func (h *IssueReportHandler) UpdateIssueReport(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessIssueReportUpdatedKey, issueReport)
+	return web.Success(c, fiber.StatusOK, domain.SuccessIssueReportUpdatedKey, issueReport)
 }
 
 func (h *IssueReportHandler) DeleteIssueReport(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrIssueReportIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrIssueReportIDRequiredKey))
 	}
 
 	err := h.Service.DeleteIssueReport(c.Context(), id)
@@ -228,7 +246,7 @@ func (h *IssueReportHandler) DeleteIssueReport(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessIssueReportDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessIssueReportDeletedKey, nil)
 }
 
 func (h *IssueReportHandler) BulkDeleteIssueReports(c *fiber.Ctx) error {
@@ -242,7 +260,7 @@ func (h *IssueReportHandler) BulkDeleteIssueReports(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessIssueReportsBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessIssueReportsBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -267,7 +285,7 @@ func (h *IssueReportHandler) GetIssueReportsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessIssueReportRetrievedKey, issueReports, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessIssueReportRetrievedKey, issueReports, int(total), limit, (offset/limit)+1)
 }
 
 func (h *IssueReportHandler) GetIssueReportsCursor(c *fiber.Ctx) error {
@@ -294,13 +312,13 @@ func (h *IssueReportHandler) GetIssueReportsCursor(c *fiber.Ctx) error {
 		nextCursor = issueReports[len(issueReports)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessIssueReportRetrievedKey, issueReports, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessIssueReportRetrievedKey, issueReports, nextCursor, hasNextPage, limit)
 }
 
 func (h *IssueReportHandler) GetIssueReportById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrIssueReportIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrIssueReportIDRequiredKey))
 	}
 
 	// * Get language from headers
@@ -311,13 +329,13 @@ func (h *IssueReportHandler) GetIssueReportById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessIssueReportRetrievedKey, issueReport)
+	return web.Success(c, fiber.StatusOK, domain.SuccessIssueReportRetrievedKey, issueReport)
 }
 
 func (h *IssueReportHandler) CheckIssueReportExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrIssueReportIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrIssueReportIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckIssueReportExists(c.Context(), id)
@@ -325,7 +343,7 @@ func (h *IssueReportHandler) CheckIssueReportExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessIssueReportExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessIssueReportExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *IssueReportHandler) CountIssueReports(c *fiber.Ctx) error {
@@ -339,7 +357,7 @@ func (h *IssueReportHandler) CountIssueReports(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessIssueReportCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessIssueReportCountedKey, count)
 }
 
 func (h *IssueReportHandler) GetIssueReportStatistics(c *fiber.Ctx) error {
@@ -348,7 +366,7 @@ func (h *IssueReportHandler) GetIssueReportStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessIssueReportStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessIssueReportStatisticsRetrievedKey, stats)
 }
 
 // *===========================EXPORT===========================*

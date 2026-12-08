@@ -288,3 +288,14 @@ type NotificationSummaryStatisticsResponse struct {
 	LatestCreationDate         time.Time `json:"latestCreationDate"`
 	EarliestCreationDate       time.Time `json:"earliestCreationDate"`
 }
+
+// * PushNotification is a push message for a single device token
+type PushNotification struct {
+	Token    string            `json:"token"`
+	Tokens   []string          `json:"tokens,omitempty"`
+	Title    string            `json:"title"`
+	Body     string            `json:"body"`
+	Priority string            `json:"priority,omitempty"` // "high" or "normal"
+	Data     map[string]string `json:"data,omitempty"`
+	ImageURL string            `json:"image_url,omitempty"`
+}
