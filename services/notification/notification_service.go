@@ -31,25 +31,6 @@ type UserRepository interface {
 	GetUserById(ctx context.Context, userId string) (domain.User, error)
 }
 
-// * NotificationService interface defines the contract for notification business operations
-type NotificationService interface {
-	// * MUTATION
-	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
-	UpdateNotification(ctx context.Context, notificationId string, payload *domain.UpdateNotificationPayload, langCode string) (domain.NotificationResponse, error)
-	DeleteNotification(ctx context.Context, notificationId string) error
-	BulkCreateNotifications(ctx context.Context, payload *domain.BulkCreateNotificationsPayload) (domain.BulkCreateNotificationsResponse, error)
-	BulkDeleteNotifications(ctx context.Context, payload *domain.BulkDeleteNotificationsPayload) (domain.BulkDeleteNotificationsResponse, error)
-	MarkNotifications(ctx context.Context, userId string, notificationIds []string, isRead bool) error
-
-	// * QUERY
-	GetNotificationsPaginated(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, int64, error)
-	GetNotificationsCursor(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, error)
-	GetNotificationById(ctx context.Context, notificationId string, langCode string) (domain.NotificationResponse, error)
-	CheckNotificationExists(ctx context.Context, notificationId string) (bool, error)
-	CountNotifications(ctx context.Context, params domain.NotificationParams) (int64, error)
-	GetNotificationStatistics(ctx context.Context) (domain.NotificationStatisticsResponse, error)
-}
-
 // * PushSender delivers push notifications (implemented by internal/client/fcm)
 type PushSender interface {
 	SendToToken(ctx context.Context, notification *domain.PushNotification) (string, error)
@@ -61,10 +42,7 @@ type Service struct {
 	FCMClient PushSender
 }
 
-// * Ensure Service implements NotificationService interface
-var _ NotificationService = (*Service)(nil)
-
-func NewService(r Repository, userRepo UserRepository, fcmClient PushSender) NotificationService {
+func NewService(r Repository, userRepo UserRepository, fcmClient PushSender) *Service {
 	return &Service{
 		Repo:      r,
 		UserRepo:  userRepo,

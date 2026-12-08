@@ -45,25 +45,6 @@ type UserRepository interface {
 	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
-// * IssueReportService interface defines the contract for issue report business operations
-type IssueReportService interface {
-	// * MUTATION
-	CreateIssueReport(ctx context.Context, payload *domain.CreateIssueReportPayload, reportedBy string) (domain.IssueReportResponse, error)
-	UpdateIssueReport(ctx context.Context, issueReportId string, payload *domain.UpdateIssueReportPayload, langCode string) (domain.IssueReportResponse, error)
-	DeleteIssueReport(ctx context.Context, issueReportId string) error
-	BulkCreateIssueReports(ctx context.Context, payload *domain.BulkCreateIssueReportsPayload, reportedBy string) (domain.BulkCreateIssueReportsResponse, error)
-	BulkDeleteIssueReports(ctx context.Context, payload *domain.BulkDeleteIssueReportsPayload) (domain.BulkDeleteIssueReportsResponse, error)
-
-	// * QUERY
-	GetIssueReportsPaginated(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, int64, error)
-	GetIssueReportsCursor(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, error)
-	GetIssueReportById(ctx context.Context, issueReportId string, langCode string) (domain.IssueReportResponse, error)
-	CheckIssueReportExists(ctx context.Context, issueReportId string) (bool, error)
-	CountIssueReports(ctx context.Context, params domain.IssueReportParams) (int64, error)
-	GetIssueReportStatistics(ctx context.Context) (domain.IssueReportStatisticsResponse, error)
-	ExportIssueReportList(ctx context.Context, payload domain.ExportIssueReportListPayload, params domain.IssueReportParams, langCode string) ([]byte, string, error)
-}
-
 type Service struct {
 	Repo                Repository
 	NotificationService NotificationService
@@ -72,10 +53,7 @@ type Service struct {
 	Translator          utils.Translator
 }
 
-// * Ensure Service implements IssueReportService interface
-var _ IssueReportService = (*Service)(nil)
-
-func NewService(r Repository, notificationService NotificationService, assetService AssetService, userRepo UserRepository, translator utils.Translator) IssueReportService {
+func NewService(r Repository, notificationService NotificationService, assetService AssetService, userRepo UserRepository, translator utils.Translator) *Service {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,

@@ -32,26 +32,6 @@ type Repository interface {
 	GetLocationStatistics(ctx context.Context) (domain.LocationStatistics, error)
 }
 
-// * LocationService interface defines the contract for location business operations
-type LocationService interface {
-	// * MUTATION
-	CreateLocation(ctx context.Context, payload *domain.CreateLocationPayload) (domain.LocationResponse, error)
-	BulkCreateLocations(ctx context.Context, payload *domain.BulkCreateLocationsPayload) (domain.BulkCreateLocationsResponse, error)
-	UpdateLocation(ctx context.Context, locationId string, payload *domain.UpdateLocationPayload, langCode string) (domain.LocationResponse, error)
-	DeleteLocation(ctx context.Context, locationId string) error
-	BulkDeleteLocations(ctx context.Context, payload *domain.BulkDeleteLocationsPayload) (domain.BulkDeleteLocationsResponse, error)
-
-	// * QUERY
-	GetLocationsPaginated(ctx context.Context, params domain.LocationParams, langCode string) ([]domain.LocationResponse, int64, error)
-	GetLocationsCursor(ctx context.Context, params domain.LocationParams, langCode string) ([]domain.LocationResponse, error)
-	GetLocationById(ctx context.Context, locationId string, langCode string) (domain.LocationResponse, error)
-	GetLocationByCode(ctx context.Context, locationCode string, langCode string) (domain.LocationResponse, error)
-	CheckLocationExists(ctx context.Context, locationId string) (bool, error)
-	CheckLocationCodeExists(ctx context.Context, locationCode string) (bool, error)
-	CountLocations(ctx context.Context, params domain.LocationParams) (int64, error)
-	GetLocationStatistics(ctx context.Context) (domain.LocationStatisticsResponse, error)
-}
-
 // * NotificationService interface for creating notifications
 type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
@@ -69,10 +49,7 @@ type Service struct {
 	Translator          utils.Translator
 }
 
-// * Ensure Service implements LocationService interface
-var _ LocationService = (*Service)(nil)
-
-func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, translator utils.Translator) LocationService {
+func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, translator utils.Translator) *Service {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,

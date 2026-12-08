@@ -50,22 +50,6 @@ type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
 }
 
-// MaintenanceRecordService business operations
-type MaintenanceRecordService interface {
-	CreateMaintenanceRecord(ctx context.Context, payload *domain.CreateMaintenanceRecordPayload, performedBy string) (domain.MaintenanceRecordResponse, error)
-	UpdateMaintenanceRecord(ctx context.Context, recordId string, payload *domain.UpdateMaintenanceRecordPayload, langCode string) (domain.MaintenanceRecordResponse, error)
-	DeleteMaintenanceRecord(ctx context.Context, recordId string) error
-	BulkCreateMaintenanceRecords(ctx context.Context, payload *domain.BulkCreateMaintenanceRecordsPayload, performedBy string) (domain.BulkCreateMaintenanceRecordsResponse, error)
-	BulkDeleteMaintenanceRecords(ctx context.Context, payload *domain.BulkDeleteMaintenanceRecordsPayload) (domain.BulkDeleteMaintenanceRecordsResponse, error)
-	GetMaintenanceRecordsPaginated(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, int64, error)
-	GetMaintenanceRecordsCursor(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, error)
-	GetMaintenanceRecordById(ctx context.Context, recordId string, langCode string) (domain.MaintenanceRecordResponse, error)
-	CheckMaintenanceRecordExists(ctx context.Context, recordId string) (bool, error)
-	CountMaintenanceRecords(ctx context.Context, params domain.MaintenanceRecordParams) (int64, error)
-	GetMaintenanceRecordStatistics(ctx context.Context) (domain.MaintenanceRecordStatisticsResponse, error)
-	ExportMaintenanceRecordList(ctx context.Context, payload domain.ExportMaintenanceRecordListPayload, params domain.MaintenanceRecordParams, langCode string) ([]byte, string, error)
-}
-
 type Service struct {
 	Repo                Repository
 	AssetService        AssetService
@@ -74,9 +58,7 @@ type Service struct {
 	Translator          utils.Translator
 }
 
-var _ MaintenanceRecordService = (*Service)(nil)
-
-func NewService(r Repository, assetSvc AssetService, userSvc UserService, notificationSvc NotificationService, translator utils.Translator) MaintenanceRecordService {
+func NewService(r Repository, assetSvc AssetService, userSvc UserService, notificationSvc NotificationService, translator utils.Translator) *Service {
 	return &Service{Repo: r, AssetService: assetSvc, UserService: userSvc, NotificationService: notificationSvc, Translator: translator}
 }
 

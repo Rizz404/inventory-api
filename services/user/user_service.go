@@ -39,34 +39,6 @@ type Repository interface {
 	GetUsersForExport(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
-// * UserService interface defines the contract for user business operations
-type UserService interface {
-	// * MUTATION
-	CreateUser(ctx context.Context, payload *domain.CreateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
-	BulkCreateUsers(ctx context.Context, payload *domain.BulkCreateUsersPayload) (domain.BulkCreateUsersResponse, error)
-	UpdateUser(ctx context.Context, userId string, payload *domain.UpdateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
-	DeleteUser(ctx context.Context, userId string) error
-	BulkDeleteUsers(ctx context.Context, payload *domain.BulkDeleteUsersPayload) (domain.BulkDeleteUsersResponse, error)
-	ChangePassword(ctx context.Context, userId string, payload *domain.ChangePasswordPayload) error
-	ChangeCurrentUserPassword(ctx context.Context, currentUserId string, payload *domain.ChangePasswordPayload) error
-
-	// * QUERY
-	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, int64, error)
-	GetUsersCursor(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, error)
-	GetUserById(ctx context.Context, userId string) (domain.UserResponse, error)
-	GetUserByName(ctx context.Context, name string) (domain.UserResponse, error)
-	GetUserByEmail(ctx context.Context, email string) (domain.UserResponse, error)
-	CheckUserExists(ctx context.Context, userId string) (bool, error)
-	CheckNameExists(ctx context.Context, name string) (bool, error)
-	CheckEmailExists(ctx context.Context, email string) (bool, error)
-	CountUsers(ctx context.Context, params domain.UserParams) (int64, error)
-	GetUserStatistics(ctx context.Context) (domain.UserStatisticsResponse, error)
-	GetUserPersonalStatistics(ctx context.Context, userId string) (domain.UserPersonalStatisticsResponse, error)
-
-	// * Export
-	ExportUserList(ctx context.Context, payload domain.ExportUserListPayload, params domain.UserParams, langCode string) ([]byte, string, error)
-}
-
 // * FileStorage uploads and deletes avatars (implemented by internal/client/cloudinary)
 type FileStorage interface {
 	UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error)
@@ -78,10 +50,7 @@ type Service struct {
 	CloudinaryClient FileStorage
 }
 
-// * Ensure Service implements UserService interface
-var _ UserService = (*Service)(nil)
-
-func NewService(r Repository, cloudinaryClient FileStorage) UserService {
+func NewService(r Repository, cloudinaryClient FileStorage) *Service {
 	return &Service{
 		Repo:             r,
 		CloudinaryClient: cloudinaryClient,

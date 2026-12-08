@@ -29,14 +29,14 @@ type SeederManager struct {
 
 // NewSeederManager creates a new seeder manager
 func NewSeederManager(
-	userService user.UserService,
-	categoryService category.CategoryService,
-	locationService location.LocationService,
-	assetService asset.AssetService,
-	assetMovementService asset_movement.AssetMovementService,
-	issueReportService issue_report.IssueReportService,
-	maintenanceScheduleService maintenance_schedule.MaintenanceScheduleService,
-	maintenanceRecordService maintenance_record.MaintenanceRecordService,
+	userService *user.Service,
+	categoryService *category.Service,
+	locationService *location.Service,
+	assetService *asset.Service,
+	assetMovementService *asset_movement.Service,
+	issueReportService *issue_report.Service,
+	maintenanceScheduleService *maintenance_schedule.Service,
+	maintenanceRecordService *maintenance_record.Service,
 ) *SeederManager {
 	return &SeederManager{
 		userSeeder:                NewUserSeeder(userService),

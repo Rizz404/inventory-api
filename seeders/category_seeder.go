@@ -10,11 +10,11 @@ import (
 
 // CategorySeeder handles category data seeding
 type CategorySeeder struct {
-	categoryService category.CategoryService
+	categoryService *category.Service
 }
 
 // NewCategorySeeder creates a new category seeder
-func NewCategorySeeder(categoryService category.CategoryService) *CategorySeeder {
+func NewCategorySeeder(categoryService *category.Service) *CategorySeeder {
 	return &CategorySeeder{
 		categoryService: categoryService,
 	}

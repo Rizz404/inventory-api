@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"fmt"
 	"mime/multipart"
 	"strconv"
@@ -9,15 +10,52 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/asset"
 	"github.com/gofiber/fiber/v2"
 )
 
-type AssetHandler struct {
-	Service asset.AssetService
+// * AssetService interface defines the contract for asset business operations
+type AssetService interface {
+	// * MUTATION
+	CreateAsset(ctx context.Context, payload *domain.CreateAssetPayload, dataMatrixImageFile *multipart.FileHeader, langCode string) (domain.AssetResponse, error)
+	BulkCreateAssets(ctx context.Context, payload *domain.BulkCreateAssetsPayload, langCode string) (domain.BulkCreateAssetsResponse, error)
+	UpdateAsset(ctx context.Context, assetId string, payload *domain.UpdateAssetPayload, dataMatrixImageFile *multipart.FileHeader, langCode string) (domain.AssetResponse, error)
+	DeleteAsset(ctx context.Context, assetId string) error
+	BulkDeleteAssets(ctx context.Context, payload *domain.BulkDeleteAssetsPayload) (domain.BulkDeleteAssetsResponse, error)
+
+	// * QUERY
+	GetAssetsPaginated(ctx context.Context, params domain.AssetParams, langCode string) ([]domain.AssetResponse, int64, error)
+	GetAssetsCursor(ctx context.Context, params domain.AssetParams, langCode string) ([]domain.AssetResponse, error)
+	GetAssetById(ctx context.Context, assetId string, langCode string) (domain.AssetResponse, error)
+	GetAssetByAssetTag(ctx context.Context, assetTag string, langCode string) (domain.AssetResponse, error)
+	CheckAssetExists(ctx context.Context, assetId string) (bool, error)
+	CheckAssetTagExists(ctx context.Context, assetTag string) (bool, error)
+	CheckSerialNumberExists(ctx context.Context, serialNumber string) (bool, error)
+	CountAssets(ctx context.Context, params domain.AssetParams) (int64, error)
+	GetAssetStatistics(ctx context.Context) (domain.AssetStatisticsResponse, error)
+	GenerateAssetTagSuggestion(ctx context.Context, payload *domain.GenerateAssetTagPayload) (domain.GenerateAssetTagResponse, error)
+	GenerateBulkAssetTags(ctx context.Context, payload *domain.GenerateBulkAssetTagsPayload) (domain.GenerateBulkAssetTagsResponse, error)
+	UploadBulkDataMatrixImages(ctx context.Context, assetTags []string, files []*multipart.FileHeader) (domain.UploadBulkDataMatrixResponse, error)
+	DeleteBulkDataMatrixImages(ctx context.Context, payload *domain.DeleteBulkDataMatrixPayload) (domain.DeleteBulkDataMatrixResponse, error)
+
+	// * TEMPLATE IMAGES (For Bulk Create)
+	UploadTemplateImages(ctx context.Context, files []*multipart.FileHeader) (domain.UploadTemplateImagesResponse, error)
+
+	// * ASSET IMAGES
+	GetAvailableAssetImages(ctx context.Context, limit int, cursor string) ([]domain.ImageResponse, error)
+	UploadBulkAssetImages(ctx context.Context, assetIds []string, files []*multipart.FileHeader) (domain.UploadBulkAssetImagesResponse, error)
+	DeleteBulkAssetImages(ctx context.Context, payload *domain.DeleteBulkAssetImagesPayload) (domain.DeleteBulkAssetImagesResponse, error)
+
+	// * EXPORT
+	ExportAssetList(ctx context.Context, payload *domain.ExportAssetListPayload, langCode string) ([]byte, string, error)
+	ExportAssetStatistics(ctx context.Context, langCode string) ([]byte, string, error)
+	ExportAssetDataMatrix(ctx context.Context, payload *domain.ExportAssetDataMatrixPayload, langCode string) ([]byte, string, error)
 }
 
-func NewAssetHandler(app fiber.Router, s asset.AssetService) {
+type AssetHandler struct {
+	Service AssetService
+}
+
+func NewAssetHandler(app fiber.Router, s AssetService) {
 	handler := &AssetHandler{
 		Service: s,
 	}

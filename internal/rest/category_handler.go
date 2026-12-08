@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"mime/multipart"
 	"strconv"
 	"strings"
@@ -8,15 +9,34 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/category"
 	"github.com/gofiber/fiber/v2"
 )
 
-type CategoryHandler struct {
-	Service category.CategoryService
+// * CategoryService interface defines the contract for category business operations
+type CategoryService interface {
+	// * MUTATION
+	CreateCategory(ctx context.Context, payload *domain.CreateCategoryPayload, imageFile *multipart.FileHeader) (domain.CategoryResponse, error)
+	BulkCreateCategories(ctx context.Context, payload *domain.BulkCreateCategoriesPayload) (domain.BulkCreateCategoriesResponse, error)
+	UpdateCategory(ctx context.Context, categoryId string, payload *domain.UpdateCategoryPayload, imageFile *multipart.FileHeader, langCode string) (domain.CategoryResponse, error)
+	DeleteCategory(ctx context.Context, categoryId string) error
+	BulkDeleteCategories(ctx context.Context, payload *domain.BulkDeleteCategoriesPayload) (domain.BulkDeleteCategoriesResponse, error)
+
+	// * QUERY
+	GetCategoriesPaginated(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, int64, error)
+	GetCategoriesCursor(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, error)
+	GetCategoryById(ctx context.Context, categoryId string, langCode string) (domain.CategoryResponse, error)
+	GetCategoryByCode(ctx context.Context, categoryCode string, langCode string) (domain.CategoryResponse, error)
+	CheckCategoryExists(ctx context.Context, categoryId string) (bool, error)
+	CheckCategoryCodeExists(ctx context.Context, categoryCode string) (bool, error)
+	CountCategories(ctx context.Context, params domain.CategoryParams) (int64, error)
+	GetCategoryStatistics(ctx context.Context) (domain.CategoryStatisticsResponse, error)
 }
 
-func NewCategoryHandler(app fiber.Router, s category.CategoryService) {
+type CategoryHandler struct {
+	Service CategoryService
+}
+
+func NewCategoryHandler(app fiber.Router, s CategoryService) {
 	handler := &CategoryHandler{
 		Service: s,
 	}

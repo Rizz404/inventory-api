@@ -1,20 +1,39 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/notification"
 	"github.com/gofiber/fiber/v2"
 )
 
-type NotificationHandler struct {
-	Service notification.NotificationService
+// * NotificationService interface defines the contract for notification business operations
+type NotificationService interface {
+	// * MUTATION
+	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
+	UpdateNotification(ctx context.Context, notificationId string, payload *domain.UpdateNotificationPayload, langCode string) (domain.NotificationResponse, error)
+	DeleteNotification(ctx context.Context, notificationId string) error
+	BulkCreateNotifications(ctx context.Context, payload *domain.BulkCreateNotificationsPayload) (domain.BulkCreateNotificationsResponse, error)
+	BulkDeleteNotifications(ctx context.Context, payload *domain.BulkDeleteNotificationsPayload) (domain.BulkDeleteNotificationsResponse, error)
+	MarkNotifications(ctx context.Context, userId string, notificationIds []string, isRead bool) error
+
+	// * QUERY
+	GetNotificationsPaginated(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, int64, error)
+	GetNotificationsCursor(ctx context.Context, params domain.NotificationParams, langCode string) ([]domain.NotificationResponse, error)
+	GetNotificationById(ctx context.Context, notificationId string, langCode string) (domain.NotificationResponse, error)
+	CheckNotificationExists(ctx context.Context, notificationId string) (bool, error)
+	CountNotifications(ctx context.Context, params domain.NotificationParams) (int64, error)
+	GetNotificationStatistics(ctx context.Context) (domain.NotificationStatisticsResponse, error)
 }
 
-func NewNotificationHandler(app fiber.Router, s notification.NotificationService) {
+type NotificationHandler struct {
+	Service NotificationService
+}
+
+func NewNotificationHandler(app fiber.Router, s NotificationService) {
 	handler := &NotificationHandler{
 		Service: s,
 	}

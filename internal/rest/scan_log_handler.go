@@ -1,21 +1,41 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/scan_log"
 	"github.com/gofiber/fiber/v2"
 )
 
-type ScanLogHandler struct {
-	Service scan_log.ScanLogService
+// * ScanLogService interface defines the contract for scan log business operations
+type ScanLogService interface {
+	// * MUTATION
+	CreateScanLog(ctx context.Context, payload *domain.CreateScanLogPayload, scannedBy string) (domain.ScanLogResponse, error)
+	DeleteScanLog(ctx context.Context, scanLogId string) error
+	BulkCreateScanLogs(ctx context.Context, payload *domain.BulkCreateScanLogsPayload, scannedBy string) (domain.BulkCreateScanLogsResponse, error)
+	BulkDeleteScanLogs(ctx context.Context, payload *domain.BulkDeleteScanLogsPayload) (domain.BulkDeleteScanLogsResponse, error)
+
+	// * QUERY
+	GetScanLogsPaginated(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLogResponse, int64, error)
+	GetScanLogsCursor(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
+	GetScanLogById(ctx context.Context, scanLogId string) (domain.ScanLogResponse, error)
+	GetScanLogsByAssetId(ctx context.Context, assetId string, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
+	GetScanLogsByUserId(ctx context.Context, userId string, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
+	CheckScanLogExists(ctx context.Context, scanLogId string) (bool, error)
+	CountScanLogs(ctx context.Context, params domain.ScanLogParams) (int64, error)
+	GetScanLogStatistics(ctx context.Context) (domain.ScanLogStatisticsResponse, error)
+	ExportScanLogList(ctx context.Context, payload domain.ExportScanLogListPayload, params domain.ScanLogParams, langCode string) ([]byte, string, error)
 }
 
-func NewScanLogHandler(app fiber.Router, s scan_log.ScanLogService) {
+type ScanLogHandler struct {
+	Service ScanLogService
+}
+
+func NewScanLogHandler(app fiber.Router, s ScanLogService) {
 	handler := &ScanLogHandler{
 		Service: s,
 	}

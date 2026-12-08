@@ -34,26 +34,6 @@ type Repository interface {
 	GetCategoryStatistics(ctx context.Context) (domain.CategoryStatistics, error)
 }
 
-// * CategoryService interface defines the contract for category business operations
-type CategoryService interface {
-	// * MUTATION
-	CreateCategory(ctx context.Context, payload *domain.CreateCategoryPayload, imageFile *multipart.FileHeader) (domain.CategoryResponse, error)
-	BulkCreateCategories(ctx context.Context, payload *domain.BulkCreateCategoriesPayload) (domain.BulkCreateCategoriesResponse, error)
-	UpdateCategory(ctx context.Context, categoryId string, payload *domain.UpdateCategoryPayload, imageFile *multipart.FileHeader, langCode string) (domain.CategoryResponse, error)
-	DeleteCategory(ctx context.Context, categoryId string) error
-	BulkDeleteCategories(ctx context.Context, payload *domain.BulkDeleteCategoriesPayload) (domain.BulkDeleteCategoriesResponse, error)
-
-	// * QUERY
-	GetCategoriesPaginated(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, int64, error)
-	GetCategoriesCursor(ctx context.Context, params domain.CategoryParams, langCode string) ([]domain.CategoryResponse, error)
-	GetCategoryById(ctx context.Context, categoryId string, langCode string) (domain.CategoryResponse, error)
-	GetCategoryByCode(ctx context.Context, categoryCode string, langCode string) (domain.CategoryResponse, error)
-	CheckCategoryExists(ctx context.Context, categoryId string) (bool, error)
-	CheckCategoryCodeExists(ctx context.Context, categoryCode string) (bool, error)
-	CountCategories(ctx context.Context, params domain.CategoryParams) (int64, error)
-	GetCategoryStatistics(ctx context.Context) (domain.CategoryStatisticsResponse, error)
-}
-
 // * NotificationService interface for creating notifications
 type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
@@ -77,10 +57,7 @@ type Service struct {
 	Translator          utils.Translator
 }
 
-// * Ensure Service implements CategoryService interface
-var _ CategoryService = (*Service)(nil)
-
-func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, cloudinaryClient FileStorage, translator utils.Translator) CategoryService {
+func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, cloudinaryClient FileStorage, translator utils.Translator) *Service {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,

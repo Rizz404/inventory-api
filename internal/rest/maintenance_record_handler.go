@@ -1,20 +1,36 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/maintenance_record"
 	"github.com/gofiber/fiber/v2"
 )
 
-type MaintenanceRecordHandler struct {
-	Service maintenance_record.MaintenanceRecordService
+// MaintenanceRecordService business operations
+type MaintenanceRecordService interface {
+	CreateMaintenanceRecord(ctx context.Context, payload *domain.CreateMaintenanceRecordPayload, performedBy string) (domain.MaintenanceRecordResponse, error)
+	UpdateMaintenanceRecord(ctx context.Context, recordId string, payload *domain.UpdateMaintenanceRecordPayload, langCode string) (domain.MaintenanceRecordResponse, error)
+	DeleteMaintenanceRecord(ctx context.Context, recordId string) error
+	BulkCreateMaintenanceRecords(ctx context.Context, payload *domain.BulkCreateMaintenanceRecordsPayload, performedBy string) (domain.BulkCreateMaintenanceRecordsResponse, error)
+	BulkDeleteMaintenanceRecords(ctx context.Context, payload *domain.BulkDeleteMaintenanceRecordsPayload) (domain.BulkDeleteMaintenanceRecordsResponse, error)
+	GetMaintenanceRecordsPaginated(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, int64, error)
+	GetMaintenanceRecordsCursor(ctx context.Context, params domain.MaintenanceRecordParams, langCode string) ([]domain.MaintenanceRecordResponse, error)
+	GetMaintenanceRecordById(ctx context.Context, recordId string, langCode string) (domain.MaintenanceRecordResponse, error)
+	CheckMaintenanceRecordExists(ctx context.Context, recordId string) (bool, error)
+	CountMaintenanceRecords(ctx context.Context, params domain.MaintenanceRecordParams) (int64, error)
+	GetMaintenanceRecordStatistics(ctx context.Context) (domain.MaintenanceRecordStatisticsResponse, error)
+	ExportMaintenanceRecordList(ctx context.Context, payload domain.ExportMaintenanceRecordListPayload, params domain.MaintenanceRecordParams, langCode string) ([]byte, string, error)
 }
 
-func NewMaintenanceRecordHandler(app fiber.Router, s maintenance_record.MaintenanceRecordService) {
+type MaintenanceRecordHandler struct {
+	Service MaintenanceRecordService
+}
+
+func NewMaintenanceRecordHandler(app fiber.Router, s MaintenanceRecordService) {
 	handler := &MaintenanceRecordHandler{Service: s}
 
 	records := app.Group("/maintenance/records")

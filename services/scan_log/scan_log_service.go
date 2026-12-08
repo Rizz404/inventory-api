@@ -27,34 +27,11 @@ type Repository interface {
 	GetScanLogsForExport(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLog, error)
 }
 
-// * ScanLogService interface defines the contract for scan log business operations
-type ScanLogService interface {
-	// * MUTATION
-	CreateScanLog(ctx context.Context, payload *domain.CreateScanLogPayload, scannedBy string) (domain.ScanLogResponse, error)
-	DeleteScanLog(ctx context.Context, scanLogId string) error
-	BulkCreateScanLogs(ctx context.Context, payload *domain.BulkCreateScanLogsPayload, scannedBy string) (domain.BulkCreateScanLogsResponse, error)
-	BulkDeleteScanLogs(ctx context.Context, payload *domain.BulkDeleteScanLogsPayload) (domain.BulkDeleteScanLogsResponse, error)
-
-	// * QUERY
-	GetScanLogsPaginated(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLogResponse, int64, error)
-	GetScanLogsCursor(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
-	GetScanLogById(ctx context.Context, scanLogId string) (domain.ScanLogResponse, error)
-	GetScanLogsByAssetId(ctx context.Context, assetId string, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
-	GetScanLogsByUserId(ctx context.Context, userId string, params domain.ScanLogParams) ([]domain.ScanLogResponse, error)
-	CheckScanLogExists(ctx context.Context, scanLogId string) (bool, error)
-	CountScanLogs(ctx context.Context, params domain.ScanLogParams) (int64, error)
-	GetScanLogStatistics(ctx context.Context) (domain.ScanLogStatisticsResponse, error)
-	ExportScanLogList(ctx context.Context, payload domain.ExportScanLogListPayload, params domain.ScanLogParams, langCode string) ([]byte, string, error)
-}
-
 type Service struct {
 	Repo Repository
 }
 
-// * Ensure Service implements ScanLogService interface
-var _ ScanLogService = (*Service)(nil)
-
-func NewService(r Repository) ScanLogService {
+func NewService(r Repository) *Service {
 	return &Service{
 		Repo: r,
 	}

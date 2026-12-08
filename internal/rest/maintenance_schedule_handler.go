@@ -1,20 +1,36 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/maintenance_schedule"
 	"github.com/gofiber/fiber/v2"
 )
 
-type MaintenanceScheduleHandler struct {
-	Service maintenance_schedule.MaintenanceScheduleService
+// MaintenanceScheduleService business operations
+type MaintenanceScheduleService interface {
+	CreateMaintenanceSchedule(ctx context.Context, payload *domain.CreateMaintenanceSchedulePayload, createdBy string) (domain.MaintenanceScheduleResponse, error)
+	UpdateMaintenanceSchedule(ctx context.Context, scheduleId string, payload *domain.UpdateMaintenanceSchedulePayload, langCode string) (domain.MaintenanceScheduleResponse, error)
+	DeleteMaintenanceSchedule(ctx context.Context, scheduleId string) error
+	BulkCreateMaintenanceSchedules(ctx context.Context, payload *domain.BulkCreateMaintenanceSchedulesPayload, createdBy string) (domain.BulkCreateMaintenanceSchedulesResponse, error)
+	BulkDeleteMaintenanceSchedules(ctx context.Context, payload *domain.BulkDeleteMaintenanceSchedulesPayload) (domain.BulkDeleteMaintenanceSchedulesResponse, error)
+	GetMaintenanceSchedulesPaginated(ctx context.Context, params domain.MaintenanceScheduleParams, langCode string) ([]domain.MaintenanceScheduleResponse, int64, error)
+	GetMaintenanceSchedulesCursor(ctx context.Context, params domain.MaintenanceScheduleParams, langCode string) ([]domain.MaintenanceScheduleResponse, error)
+	GetMaintenanceScheduleById(ctx context.Context, scheduleId string, langCode string) (domain.MaintenanceScheduleResponse, error)
+	CheckMaintenanceScheduleExists(ctx context.Context, scheduleId string) (bool, error)
+	CountMaintenanceSchedules(ctx context.Context, params domain.MaintenanceScheduleParams) (int64, error)
+	GetMaintenanceScheduleStatistics(ctx context.Context) (domain.MaintenanceScheduleStatisticsResponse, error)
+	ExportMaintenanceScheduleList(ctx context.Context, payload domain.ExportMaintenanceScheduleListPayload, params domain.MaintenanceScheduleParams, langCode string) ([]byte, string, error)
 }
 
-func NewMaintenanceScheduleHandler(app fiber.Router, s maintenance_schedule.MaintenanceScheduleService) {
+type MaintenanceScheduleHandler struct {
+	Service MaintenanceScheduleService
+}
+
+func NewMaintenanceScheduleHandler(app fiber.Router, s MaintenanceScheduleService) {
 	handler := &MaintenanceScheduleHandler{Service: s}
 
 	schedules := app.Group("/maintenance/schedules")

@@ -175,14 +175,14 @@ func initDatabase() (*gorm.DB, error) {
 }
 
 type Services struct {
-	User                user.UserService
-	Category            category.CategoryService
-	Location            location.LocationService
-	Asset               asset.AssetService
-	AssetMovement       asset_movement.AssetMovementService
-	IssueReport         issue_report.IssueReportService
-	MaintenanceSchedule maintenance_schedule.MaintenanceScheduleService
-	MaintenanceRecord   maintenance_record.MaintenanceRecordService
+	User                *user.Service
+	Category            *category.Service
+	Location            *location.Service
+	Asset               *asset.Service
+	AssetMovement       *asset_movement.Service
+	IssueReport         *issue_report.Service
+	MaintenanceSchedule *maintenance_schedule.Service
+	MaintenanceRecord   *maintenance_record.Service
 }
 
 func initServices(db *gorm.DB) *Services {

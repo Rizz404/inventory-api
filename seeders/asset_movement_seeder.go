@@ -12,11 +12,11 @@ import (
 
 // AssetMovementSeeder handles asset movement data seeding
 type AssetMovementSeeder struct {
-	assetMovementService asset_movement.AssetMovementService
+	assetMovementService *asset_movement.Service
 }
 
 // NewAssetMovementSeeder creates a new asset movement seeder
-func NewAssetMovementSeeder(assetMovementService asset_movement.AssetMovementService) *AssetMovementSeeder {
+func NewAssetMovementSeeder(assetMovementService *asset_movement.Service) *AssetMovementSeeder {
 	return &AssetMovementSeeder{
 		assetMovementService: assetMovementService,
 	}

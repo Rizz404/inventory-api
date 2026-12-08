@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"mime/multipart"
 	"strconv"
 	"strings"
@@ -8,15 +9,42 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/user"
 	"github.com/gofiber/fiber/v2"
 )
 
-type UserHandler struct {
-	Service user.UserService
+// * UserService interface defines the contract for user business operations
+type UserService interface {
+	// * MUTATION
+	CreateUser(ctx context.Context, payload *domain.CreateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
+	BulkCreateUsers(ctx context.Context, payload *domain.BulkCreateUsersPayload) (domain.BulkCreateUsersResponse, error)
+	UpdateUser(ctx context.Context, userId string, payload *domain.UpdateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error)
+	DeleteUser(ctx context.Context, userId string) error
+	BulkDeleteUsers(ctx context.Context, payload *domain.BulkDeleteUsersPayload) (domain.BulkDeleteUsersResponse, error)
+	ChangePassword(ctx context.Context, userId string, payload *domain.ChangePasswordPayload) error
+	ChangeCurrentUserPassword(ctx context.Context, currentUserId string, payload *domain.ChangePasswordPayload) error
+
+	// * QUERY
+	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, int64, error)
+	GetUsersCursor(ctx context.Context, params domain.UserParams) ([]domain.UserResponse, error)
+	GetUserById(ctx context.Context, userId string) (domain.UserResponse, error)
+	GetUserByName(ctx context.Context, name string) (domain.UserResponse, error)
+	GetUserByEmail(ctx context.Context, email string) (domain.UserResponse, error)
+	CheckUserExists(ctx context.Context, userId string) (bool, error)
+	CheckNameExists(ctx context.Context, name string) (bool, error)
+	CheckEmailExists(ctx context.Context, email string) (bool, error)
+	CountUsers(ctx context.Context, params domain.UserParams) (int64, error)
+	GetUserStatistics(ctx context.Context) (domain.UserStatisticsResponse, error)
+	GetUserPersonalStatistics(ctx context.Context, userId string) (domain.UserPersonalStatisticsResponse, error)
+
+	// * Export
+	ExportUserList(ctx context.Context, payload domain.ExportUserListPayload, params domain.UserParams, langCode string) ([]byte, string, error)
 }
 
-func NewUserHandler(app fiber.Router, s user.UserService) {
+type UserHandler struct {
+	Service UserService
+}
+
+func NewUserHandler(app fiber.Router, s UserService) {
 	handler := &UserHandler{
 		Service: s,
 	}

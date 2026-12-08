@@ -1,21 +1,40 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/issue_report"
 	"github.com/gofiber/fiber/v2"
 )
 
-type IssueReportHandler struct {
-	Service issue_report.IssueReportService
+// * IssueReportService interface defines the contract for issue report business operations
+type IssueReportService interface {
+	// * MUTATION
+	CreateIssueReport(ctx context.Context, payload *domain.CreateIssueReportPayload, reportedBy string) (domain.IssueReportResponse, error)
+	UpdateIssueReport(ctx context.Context, issueReportId string, payload *domain.UpdateIssueReportPayload, langCode string) (domain.IssueReportResponse, error)
+	DeleteIssueReport(ctx context.Context, issueReportId string) error
+	BulkCreateIssueReports(ctx context.Context, payload *domain.BulkCreateIssueReportsPayload, reportedBy string) (domain.BulkCreateIssueReportsResponse, error)
+	BulkDeleteIssueReports(ctx context.Context, payload *domain.BulkDeleteIssueReportsPayload) (domain.BulkDeleteIssueReportsResponse, error)
+
+	// * QUERY
+	GetIssueReportsPaginated(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, int64, error)
+	GetIssueReportsCursor(ctx context.Context, params domain.IssueReportParams, langCode string) ([]domain.IssueReportResponse, error)
+	GetIssueReportById(ctx context.Context, issueReportId string, langCode string) (domain.IssueReportResponse, error)
+	CheckIssueReportExists(ctx context.Context, issueReportId string) (bool, error)
+	CountIssueReports(ctx context.Context, params domain.IssueReportParams) (int64, error)
+	GetIssueReportStatistics(ctx context.Context) (domain.IssueReportStatisticsResponse, error)
+	ExportIssueReportList(ctx context.Context, payload domain.ExportIssueReportListPayload, params domain.IssueReportParams, langCode string) ([]byte, string, error)
 }
 
-func NewIssueReportHandler(app fiber.Router, s issue_report.IssueReportService) {
+type IssueReportHandler struct {
+	Service IssueReportService
+}
+
+func NewIssueReportHandler(app fiber.Router, s IssueReportService) {
 	handler := &IssueReportHandler{
 		Service: s,
 	}

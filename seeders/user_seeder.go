@@ -16,11 +16,11 @@ import (
 
 // UserSeeder handles user data seeding
 type UserSeeder struct {
-	userService user.UserService
+	userService *user.Service
 }
 
 // NewUserSeeder creates a new user seeder
-func NewUserSeeder(userService user.UserService) *UserSeeder {
+func NewUserSeeder(userService *user.Service) *UserSeeder {
 	return &UserSeeder{
 		userService: userService,
 	}

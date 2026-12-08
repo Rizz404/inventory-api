@@ -51,26 +51,6 @@ type UserService interface {
 type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
 }
-type AssetMovementService interface {
-	// * MUTATION
-	CreateAssetMovement(ctx context.Context, payload *domain.CreateAssetMovementPayload, movedBy string) (domain.AssetMovementResponse, error)
-	UpdateAssetMovement(ctx context.Context, movementId string, payload *domain.UpdateAssetMovementPayload, langCode string) (domain.AssetMovementResponse, error)
-	DeleteAssetMovement(ctx context.Context, movementId string) error
-	BulkCreateAssetMovements(ctx context.Context, payload *domain.BulkCreateAssetMovementsPayload, movedBy string) (domain.BulkCreateAssetMovementsResponse, error)
-	BulkDeleteAssetMovements(ctx context.Context, payload *domain.BulkDeleteAssetMovementsPayload) (domain.BulkDeleteAssetMovementsResponse, error)
-
-	// * QUERY
-	GetAssetMovementsPaginated(ctx context.Context, params domain.AssetMovementParams, langCode string) ([]domain.AssetMovementResponse, int64, error)
-	GetAssetMovementsCursor(ctx context.Context, params domain.AssetMovementParams, langCode string) ([]domain.AssetMovementResponse, error)
-	GetAssetMovementById(ctx context.Context, movementId string, langCode string) (domain.AssetMovementResponse, error)
-	GetAssetMovementsByAssetId(ctx context.Context, assetId string, params domain.AssetMovementParams, langCode string) ([]domain.AssetMovementResponse, error)
-	CheckAssetMovementExists(ctx context.Context, movementId string) (bool, error)
-	CountAssetMovements(ctx context.Context, params domain.AssetMovementParams) (int64, error)
-	GetAssetMovementStatistics(ctx context.Context) (domain.AssetMovementStatisticsResponse, error)
-
-	// * EXPORT
-	ExportAssetMovementList(ctx context.Context, payload domain.ExportAssetMovementListPayload, params domain.AssetMovementParams, langCode string) ([]byte, string, error)
-}
 
 type Service struct {
 	Repo                Repository
@@ -80,10 +60,7 @@ type Service struct {
 	NotificationService NotificationService
 }
 
-// * Ensure Service implements AssetMovementService interface
-var _ AssetMovementService = (*Service)(nil)
-
-func NewService(r Repository, assetService AssetService, locationService LocationService, userService UserService, notificationService NotificationService) AssetMovementService {
+func NewService(r Repository, assetService AssetService, locationService LocationService, userService UserService, notificationService NotificationService) *Service {
 	return &Service{
 		Repo:                r,
 		AssetService:        assetService,

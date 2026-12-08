@@ -1,21 +1,42 @@
 package rest
 
 import (
+	"context"
 	"strconv"
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/web"
-	"github.com/Rizz404/inventory-api/services/asset_movement"
 	"github.com/gofiber/fiber/v2"
 )
 
-type AssetMovementHandler struct {
-	Service asset_movement.AssetMovementService
+type AssetMovementService interface {
+	// * MUTATION
+	CreateAssetMovement(ctx context.Context, payload *domain.CreateAssetMovementPayload, movedBy string) (domain.AssetMovementResponse, error)
+	UpdateAssetMovement(ctx context.Context, movementId string, payload *domain.UpdateAssetMovementPayload, langCode string) (domain.AssetMovementResponse, error)
+	DeleteAssetMovement(ctx context.Context, movementId string) error
+	BulkCreateAssetMovements(ctx context.Context, payload *domain.BulkCreateAssetMovementsPayload, movedBy string) (domain.BulkCreateAssetMovementsResponse, error)
+	BulkDeleteAssetMovements(ctx context.Context, payload *domain.BulkDeleteAssetMovementsPayload) (domain.BulkDeleteAssetMovementsResponse, error)
+
+	// * QUERY
+	GetAssetMovementsPaginated(ctx context.Context, params domain.AssetMovementParams, langCode string) ([]domain.AssetMovementResponse, int64, error)
+	GetAssetMovementsCursor(ctx context.Context, params domain.AssetMovementParams, langCode string) ([]domain.AssetMovementResponse, error)
+	GetAssetMovementById(ctx context.Context, movementId string, langCode string) (domain.AssetMovementResponse, error)
+	GetAssetMovementsByAssetId(ctx context.Context, assetId string, params domain.AssetMovementParams, langCode string) ([]domain.AssetMovementResponse, error)
+	CheckAssetMovementExists(ctx context.Context, movementId string) (bool, error)
+	CountAssetMovements(ctx context.Context, params domain.AssetMovementParams) (int64, error)
+	GetAssetMovementStatistics(ctx context.Context) (domain.AssetMovementStatisticsResponse, error)
+
+	// * EXPORT
+	ExportAssetMovementList(ctx context.Context, payload domain.ExportAssetMovementListPayload, params domain.AssetMovementParams, langCode string) ([]byte, string, error)
 }
 
-func NewAssetMovementHandler(app fiber.Router, s asset_movement.AssetMovementService) {
+type AssetMovementHandler struct {
+	Service AssetMovementService
+}
+
+func NewAssetMovementHandler(app fiber.Router, s AssetMovementService) {
 	handler := &AssetMovementHandler{
 		Service: s,
 	}

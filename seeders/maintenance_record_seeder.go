@@ -13,11 +13,11 @@ import (
 
 // MaintenanceRecordSeeder handles maintenance record data seeding
 type MaintenanceRecordSeeder struct {
-	maintenanceRecordService maintenance_record.MaintenanceRecordService
+	maintenanceRecordService *maintenance_record.Service
 }
 
 // NewMaintenanceRecordSeeder creates a new maintenance record seeder
-func NewMaintenanceRecordSeeder(maintenanceRecordService maintenance_record.MaintenanceRecordService) *MaintenanceRecordSeeder {
+func NewMaintenanceRecordSeeder(maintenanceRecordService *maintenance_record.Service) *MaintenanceRecordSeeder {
 	return &MaintenanceRecordSeeder{
 		maintenanceRecordService: maintenanceRecordService,
 	}

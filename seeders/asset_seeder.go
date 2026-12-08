@@ -15,13 +15,13 @@ import (
 
 // AssetSeeder handles asset data seeding
 type AssetSeeder struct {
-	assetService       asset.AssetService
-	categoryService    category.CategoryService
+	assetService       *asset.Service
+	categoryService    *category.Service
 	categoryIncrements map[string]int // track increment per category ID
 }
 
 // NewAssetSeeder creates a new asset seeder
-func NewAssetSeeder(assetService asset.AssetService, categoryService category.CategoryService) *AssetSeeder {
+func NewAssetSeeder(assetService *asset.Service, categoryService *category.Service) *AssetSeeder {
 	return &AssetSeeder{
 		assetService:       assetService,
 		categoryService:    categoryService,
