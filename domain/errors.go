@@ -2,15 +2,13 @@ package domain
 
 import (
 	"fmt"
-
-	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
 type AppError struct {
 	Code       int
 	Message    string
-	MessageKey utils.MessageKey // * For i18n support
-	Params     []string         // * Parameters for message formatting
+	MessageKey MessageKey // * For i18n support
+	Params     []string   // * Parameters for message formatting
 	Err        error
 }
 
@@ -21,7 +19,7 @@ func (e *AppError) Error() string {
 // * GetLocalizedMessage returns the localized error message
 func (e *AppError) GetLocalizedMessage(langCode string) string {
 	if e.MessageKey != "" {
-		return utils.GetLocalizedMessage(e.MessageKey, langCode, e.Params...)
+		return GetLocalizedMessage(e.MessageKey, langCode, e.Params...)
 	}
 	return e.Message
 }
@@ -39,10 +37,10 @@ func NewAppError(code int, message string, err error) *AppError {
 }
 
 // * NewAppErrorWithKey creates a new AppError with i18n support
-func NewAppErrorWithKey(code int, messageKey utils.MessageKey, params []string, err error) *AppError {
+func NewAppErrorWithKey(code int, messageKey MessageKey, params []string, err error) *AppError {
 	return &AppError{
 		Code:       code,
-		Message:    utils.GetLocalizedMessage(messageKey, "en-US", params...), // * Default English message
+		Message:    GetLocalizedMessage(messageKey, "en-US", params...), // * Default English message
 		MessageKey: messageKey,
 		Params:     params,
 		Err:        err,
@@ -54,7 +52,7 @@ func ErrBadRequest(message string) *AppError {
 }
 
 // * ErrBadRequestWithKey creates a bad request error with i18n support
-func ErrBadRequestWithKey(messageKey utils.MessageKey, params ...string) *AppError {
+func ErrBadRequestWithKey(messageKey MessageKey, params ...string) *AppError {
 	return NewAppErrorWithKey(400, messageKey, params, nil)
 }
 
@@ -63,7 +61,7 @@ func ErrUnauthorized(message string) *AppError {
 }
 
 // * ErrUnauthorizedWithKey creates an unauthorized error with i18n support
-func ErrUnauthorizedWithKey(messageKey utils.MessageKey, params ...string) *AppError {
+func ErrUnauthorizedWithKey(messageKey MessageKey, params ...string) *AppError {
 	return NewAppErrorWithKey(401, messageKey, params, nil)
 }
 
@@ -72,7 +70,7 @@ func ErrForbidden(message string) *AppError {
 }
 
 // * ErrForbiddenWithKey creates a forbidden error with i18n support
-func ErrForbiddenWithKey(messageKey utils.MessageKey, params ...string) *AppError {
+func ErrForbiddenWithKey(messageKey MessageKey, params ...string) *AppError {
 	return NewAppErrorWithKey(403, messageKey, params, nil)
 }
 
@@ -81,7 +79,7 @@ func ErrNotFound(entity string) *AppError {
 }
 
 // * ErrNotFoundWithKey creates a not found error with i18n support
-func ErrNotFoundWithKey(messageKey utils.MessageKey, params ...string) *AppError {
+func ErrNotFoundWithKey(messageKey MessageKey, params ...string) *AppError {
 	return NewAppErrorWithKey(404, messageKey, params, nil)
 }
 
@@ -90,7 +88,7 @@ func ErrConflict(message string) *AppError {
 }
 
 // * ErrConflictWithKey creates a conflict error with i18n support
-func ErrConflictWithKey(messageKey utils.MessageKey, params ...string) *AppError {
+func ErrConflictWithKey(messageKey MessageKey, params ...string) *AppError {
 	return NewAppErrorWithKey(409, messageKey, params, nil)
 }
 
@@ -104,6 +102,6 @@ func ErrInternalWithMessage(message string) *AppError {
 }
 
 // * ErrInternalWithKey creates an internal error with i18n support
-func ErrInternalWithKey(messageKey utils.MessageKey, params ...string) *AppError {
+func ErrInternalWithKey(messageKey MessageKey, params ...string) *AppError {
 	return NewAppErrorWithKey(500, messageKey, params, nil)
 }

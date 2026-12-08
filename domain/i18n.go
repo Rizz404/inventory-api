@@ -1,4 +1,4 @@
-package utils
+package domain
 
 import (
 	"fmt"
@@ -43,16 +43,16 @@ const (
 	ErrLocationNameRequiredKey MessageKey = "error.location.name_required"
 
 	// * Asset-specific error keys
-	ErrAssetNotFoundKey             MessageKey = "error.asset.not_found"
-	ErrAssetTagExistsKey            MessageKey = "error.asset.tag_exists"
-	ErrAssetDataMatrixExistsKey     MessageKey = "error.asset.datamatrix_exists"
-	ErrAssetSerialNumberExistsKey   MessageKey = "error.asset.serial_number_exists"
-	ErrAssetIDRequiredKey           MessageKey = "error.asset.id_required"
-	ErrAssetTagRequiredKey                         MessageKey = "error.asset.tag_required"
-	ErrAssetDataMatrixRequiredKey                  MessageKey = "error.asset.datamatrix_required"
-	ErrAssetSerialNumberRequiredKey                MessageKey = "error.asset.serial_number_required"
-	ErrAssetTagRequiredWhenCategoryChangesKey      MessageKey = "error.asset.tag_required_when_category_changes"
-	ErrDataMatrixRequiredWhenCategoryChangesKey    MessageKey = "error.asset.datamatrix_required_when_category_changes"
+	ErrAssetNotFoundKey                         MessageKey = "error.asset.not_found"
+	ErrAssetTagExistsKey                        MessageKey = "error.asset.tag_exists"
+	ErrAssetDataMatrixExistsKey                 MessageKey = "error.asset.datamatrix_exists"
+	ErrAssetSerialNumberExistsKey               MessageKey = "error.asset.serial_number_exists"
+	ErrAssetIDRequiredKey                       MessageKey = "error.asset.id_required"
+	ErrAssetTagRequiredKey                      MessageKey = "error.asset.tag_required"
+	ErrAssetDataMatrixRequiredKey               MessageKey = "error.asset.datamatrix_required"
+	ErrAssetSerialNumberRequiredKey             MessageKey = "error.asset.serial_number_required"
+	ErrAssetTagRequiredWhenCategoryChangesKey   MessageKey = "error.asset.tag_required_when_category_changes"
+	ErrDataMatrixRequiredWhenCategoryChangesKey MessageKey = "error.asset.datamatrix_required_when_category_changes"
 
 	// * Scan log-specific error keys
 	ErrScanLogNotFoundKey   MessageKey = "error.scan_log.not_found"
@@ -129,20 +129,20 @@ const (
 	SuccessCheckedKey   MessageKey = "success.checked"
 
 	// * User-specific success keys
-	SuccessUserCreatedKey               MessageKey = "success.user.created"
-	SuccessUserUpdatedKey               MessageKey = "success.user.updated"
-	SuccessUserDeletedKey               MessageKey = "success.user.deleted"
-	SuccessUsersBulkCreatedKey          MessageKey = "success.users.bulk_created"
-	SuccessUsersBulkDeletedKey          MessageKey = "success.users.bulk_deleted"
-	SuccessUserRetrievedKey             MessageKey = "success.user.retrieved"
-	SuccessUserRetrievedByNameKey       MessageKey = "success.user.retrieved_by_name"
-	SuccessUserRetrievedByEmailKey      MessageKey = "success.user.retrieved_by_email"
-	SuccessUserCountedKey               MessageKey = "success.user.counted"
-	SuccessUserStatisticsRetrievedKey   MessageKey = "success.user.statistics_retrieved"
+	SuccessUserCreatedKey                     MessageKey = "success.user.created"
+	SuccessUserUpdatedKey                     MessageKey = "success.user.updated"
+	SuccessUserDeletedKey                     MessageKey = "success.user.deleted"
+	SuccessUsersBulkCreatedKey                MessageKey = "success.users.bulk_created"
+	SuccessUsersBulkDeletedKey                MessageKey = "success.users.bulk_deleted"
+	SuccessUserRetrievedKey                   MessageKey = "success.user.retrieved"
+	SuccessUserRetrievedByNameKey             MessageKey = "success.user.retrieved_by_name"
+	SuccessUserRetrievedByEmailKey            MessageKey = "success.user.retrieved_by_email"
+	SuccessUserCountedKey                     MessageKey = "success.user.counted"
+	SuccessUserStatisticsRetrievedKey         MessageKey = "success.user.statistics_retrieved"
 	SuccessUserPersonalStatisticsRetrievedKey MessageKey = "success.user.personal_statistics_retrieved"
-	SuccessUserExistenceCheckedKey      MessageKey = "success.user.existence_checked"
-	SuccessUserNameExistenceCheckedKey  MessageKey = "success.user.name_existence_checked"
-	SuccessUserEmailExistenceCheckedKey MessageKey = "success.user.email_existence_checked"
+	SuccessUserExistenceCheckedKey            MessageKey = "success.user.existence_checked"
+	SuccessUserNameExistenceCheckedKey        MessageKey = "success.user.name_existence_checked"
+	SuccessUserEmailExistenceCheckedKey       MessageKey = "success.user.email_existence_checked"
 
 	// * Category-specific success keys
 	SuccessCategoryCreatedKey              MessageKey = "success.category.created"

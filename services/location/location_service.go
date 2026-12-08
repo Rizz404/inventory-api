@@ -89,7 +89,7 @@ func (s *Service) CreateLocation(ctx context.Context, payload *domain.CreateLoca
 	if codeExists, err := s.Repo.CheckLocationCodeExist(ctx, payload.LocationCode); err != nil {
 		return domain.LocationResponse{}, err
 	} else if codeExists {
-		return domain.LocationResponse{}, domain.ErrConflictWithKey(utils.ErrLocationCodeExistsKey)
+		return domain.LocationResponse{}, domain.ErrConflictWithKey(domain.ErrLocationCodeExistsKey)
 	}
 
 	// * Prepare domain location
@@ -142,7 +142,7 @@ func (s *Service) BulkCreateLocations(ctx context.Context, payload *domain.BulkC
 			return domain.BulkCreateLocationsResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateLocationsResponse{}, domain.ErrConflictWithKey(utils.ErrLocationCodeExistsKey)
+			return domain.BulkCreateLocationsResponse{}, domain.ErrConflictWithKey(domain.ErrLocationCodeExistsKey)
 		}
 	}
 
@@ -190,7 +190,7 @@ func (s *Service) UpdateLocation(ctx context.Context, locationId string, payload
 		if codeExists, err := s.Repo.CheckLocationCodeExistExcluding(ctx, *payload.LocationCode, locationId); err != nil {
 			return domain.LocationResponse{}, err
 		} else if codeExists {
-			return domain.LocationResponse{}, domain.ErrConflictWithKey(utils.ErrLocationCodeExistsKey)
+			return domain.LocationResponse{}, domain.ErrConflictWithKey(domain.ErrLocationCodeExistsKey)
 		}
 	}
 
@@ -222,7 +222,7 @@ func (s *Service) DeleteLocation(ctx context.Context, locationId string) error {
 func (s *Service) BulkDeleteLocations(ctx context.Context, payload *domain.BulkDeleteLocationsPayload) (domain.BulkDeleteLocationsResponse, error) {
 	// * Validate that IDs are provided
 	if len(payload.IDS) == 0 {
-		return domain.BulkDeleteLocationsResponse{}, domain.ErrBadRequestWithKey(utils.ErrLocationIDRequiredKey)
+		return domain.BulkDeleteLocationsResponse{}, domain.ErrBadRequestWithKey(domain.ErrLocationIDRequiredKey)
 	}
 
 	// * Perform bulk delete operation
@@ -419,7 +419,7 @@ func (s *Service) autoTranslateCreateLocationAsync(locationID string, userTransl
 		return // All languages provided, no need to translate
 	}
 
-	ctx, cancel :=  context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	// Convert domain types to utils types

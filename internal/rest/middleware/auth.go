@@ -22,22 +22,22 @@ func AuthMiddleware() fiber.Handler {
 		AuthScheme:  "Bearer",
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			// Add debugging
-			return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrTokenInvalidKey))
+			return web.HandleError(c, domain.ErrUnauthorizedWithKey(domain.ErrTokenInvalidKey))
 		},
 		SuccessHandler: func(c *fiber.Ctx) error {
 			auth := c.Get("Authorization")
 			if auth == "" {
-				return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrUnauthorizedKey))
+				return web.HandleError(c, domain.ErrUnauthorizedWithKey(domain.ErrUnauthorizedKey))
 			}
 
 			tokenString := strings.TrimPrefix(auth, "Bearer ")
 			if tokenString == auth {
-				return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrTokenInvalidKey))
+				return web.HandleError(c, domain.ErrUnauthorizedWithKey(domain.ErrTokenInvalidKey))
 			}
 
 			claims, err := utils.ValidateToken(tokenString, accessTokenSecret)
 			if err != nil {
-				return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrTokenInvalidKey))
+				return web.HandleError(c, domain.ErrUnauthorizedWithKey(domain.ErrTokenInvalidKey))
 			}
 
 			// Set user info ke context untuk digunakan di handler selanjutnya

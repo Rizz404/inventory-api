@@ -13,7 +13,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 
 	"github.com/boombuler/barcode"
 	"github.com/boombuler/barcode/datamatrix"
@@ -103,17 +102,17 @@ func (s *Service) exportAssetListToPDF(assets []domain.AssetResponse, includeDat
 	pdf.SetFont("noto-regular", "", 10)
 
 	// Get localized text
-	reportTitle := utils.GetLocalizedMessage(utils.PDFAssetListReportKey, langCode)
-	generatedOnText := utils.GetLocalizedMessage(utils.PDFAssetGeneratedOnKey, langCode)
-	totalAssetsText := utils.GetLocalizedMessage(utils.PDFAssetTotalAssetsKey, langCode)
-	assetTagText := utils.GetLocalizedMessage(utils.PDFAssetAssetTagKey, langCode)
-	assetNameText := utils.GetLocalizedMessage(utils.PDFAssetAssetNameKey, langCode)
-	categoryText := utils.GetLocalizedMessage(utils.PDFAssetCategoryKey, langCode)
-	brandText := utils.GetLocalizedMessage(utils.PDFAssetBrandKey, langCode)
-	modelText := utils.GetLocalizedMessage(utils.PDFAssetModelKey, langCode)
-	statusText := utils.GetLocalizedMessage(utils.PDFAssetStatusKey, langCode)
-	conditionText := utils.GetLocalizedMessage(utils.PDFAssetConditionKey, langCode)
-	locationText := utils.GetLocalizedMessage(utils.PDFAssetLocationKey, langCode)
+	reportTitle := domain.GetLocalizedMessage(domain.PDFAssetListReportKey, langCode)
+	generatedOnText := domain.GetLocalizedMessage(domain.PDFAssetGeneratedOnKey, langCode)
+	totalAssetsText := domain.GetLocalizedMessage(domain.PDFAssetTotalAssetsKey, langCode)
+	assetTagText := domain.GetLocalizedMessage(domain.PDFAssetAssetTagKey, langCode)
+	assetNameText := domain.GetLocalizedMessage(domain.PDFAssetAssetNameKey, langCode)
+	categoryText := domain.GetLocalizedMessage(domain.PDFAssetCategoryKey, langCode)
+	brandText := domain.GetLocalizedMessage(domain.PDFAssetBrandKey, langCode)
+	modelText := domain.GetLocalizedMessage(domain.PDFAssetModelKey, langCode)
+	statusText := domain.GetLocalizedMessage(domain.PDFAssetStatusKey, langCode)
+	conditionText := domain.GetLocalizedMessage(domain.PDFAssetConditionKey, langCode)
+	locationText := domain.GetLocalizedMessage(domain.PDFAssetLocationKey, langCode)
 
 	// Page setup (A4 Landscape: 842 x 595 points)
 	marginLeft := 30.0
@@ -871,8 +870,8 @@ func (s *Service) exportAssetDataMatrixToPDF(assets []domain.AssetResponse, lang
 	}
 
 	// Get localized title
-	titleKey := utils.PDFAssetDataMatrixReportKey
-	title := utils.GetLocalizedMessage(titleKey, langCode)
+	titleKey := domain.PDFAssetDataMatrixReportKey
+	title := domain.GetLocalizedMessage(titleKey, langCode)
 	if title == string(titleKey) {
 		title = "Asset Data Matrix Codes"
 	}

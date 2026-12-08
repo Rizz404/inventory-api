@@ -6,7 +6,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
 	"github.com/Rizz404/inventory-api/services/scan_log"
 	"github.com/gofiber/fiber/v2"
@@ -139,7 +138,7 @@ func (h *ScanLogHandler) BulkCreateScanLogs(c *fiber.Ctx) error {
 	// * Get user ID from auth context
 	userId, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	scanLogs, err := h.Service.BulkCreateScanLogs(c.Context(), &payload, userId)
@@ -147,7 +146,7 @@ func (h *ScanLogHandler) BulkCreateScanLogs(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessScanLogsBulkCreatedKey, scanLogs)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessScanLogsBulkCreatedKey, scanLogs)
 }
 
 func (h *ScanLogHandler) CreateScanLog(c *fiber.Ctx) error {
@@ -159,7 +158,7 @@ func (h *ScanLogHandler) CreateScanLog(c *fiber.Ctx) error {
 	// * Get user ID from auth context
 	userId, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	scanLog, err := h.Service.CreateScanLog(c.Context(), &payload, userId)
@@ -167,13 +166,13 @@ func (h *ScanLogHandler) CreateScanLog(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessScanLogCreatedKey, scanLog)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessScanLogCreatedKey, scanLog)
 }
 
 func (h *ScanLogHandler) DeleteScanLog(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrScanLogIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrScanLogIDRequiredKey))
 	}
 
 	err := h.Service.DeleteScanLog(c.Context(), id)
@@ -181,7 +180,7 @@ func (h *ScanLogHandler) DeleteScanLog(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogDeletedKey, nil)
 }
 
 func (h *ScanLogHandler) BulkDeleteScanLogs(c *fiber.Ctx) error {
@@ -195,7 +194,7 @@ func (h *ScanLogHandler) BulkDeleteScanLogs(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogsBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogsBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -214,7 +213,7 @@ func (h *ScanLogHandler) GetScanLogsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessScanLogRetrievedKey, scanLogs, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessScanLogRetrievedKey, scanLogs, int(total), limit, (offset/limit)+1)
 }
 
 func (h *ScanLogHandler) GetScanLogsCursor(c *fiber.Ctx) error {
@@ -238,13 +237,13 @@ func (h *ScanLogHandler) GetScanLogsCursor(c *fiber.Ctx) error {
 		nextCursor = scanLogs[len(scanLogs)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessScanLogRetrievedKey, scanLogs, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessScanLogRetrievedKey, scanLogs, nextCursor, hasNextPage, limit)
 }
 
 func (h *ScanLogHandler) GetScanLogById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrScanLogIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrScanLogIDRequiredKey))
 	}
 
 	scanLog, err := h.Service.GetScanLogById(c.Context(), id)
@@ -252,13 +251,13 @@ func (h *ScanLogHandler) GetScanLogById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogRetrievedKey, scanLog)
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogRetrievedKey, scanLog)
 }
 
 func (h *ScanLogHandler) GetScanLogsByAssetId(c *fiber.Ctx) error {
 	assetId := c.Params("assetId")
 	if assetId == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey))
 	}
 
 	params, err := h.parseScanLogFiltersAndSort(c)
@@ -276,13 +275,13 @@ func (h *ScanLogHandler) GetScanLogsByAssetId(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogRetrievedKey, scanLogs)
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogRetrievedKey, scanLogs)
 }
 
 func (h *ScanLogHandler) GetScanLogsByUserId(c *fiber.Ctx) error {
 	userId := c.Params("userId")
 	if userId == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	params, err := h.parseScanLogFiltersAndSort(c)
@@ -300,13 +299,13 @@ func (h *ScanLogHandler) GetScanLogsByUserId(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogRetrievedKey, scanLogs)
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogRetrievedKey, scanLogs)
 }
 
 func (h *ScanLogHandler) CheckScanLogExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrScanLogIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrScanLogIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckScanLogExists(c.Context(), id)
@@ -314,7 +313,7 @@ func (h *ScanLogHandler) CheckScanLogExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *ScanLogHandler) CountScanLogs(c *fiber.Ctx) error {
@@ -328,7 +327,7 @@ func (h *ScanLogHandler) CountScanLogs(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogCountedKey, count)
 }
 
 func (h *ScanLogHandler) GetScanLogStatistics(c *fiber.Ctx) error {
@@ -337,7 +336,7 @@ func (h *ScanLogHandler) GetScanLogStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessScanLogStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessScanLogStatisticsRetrievedKey, stats)
 }
 
 // *===========================EXPORT===========================*

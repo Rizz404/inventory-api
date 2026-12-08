@@ -4,7 +4,6 @@ import (
 	"os"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
 	"github.com/gofiber/fiber/v2"
 )
@@ -32,11 +31,11 @@ func APIKeyMiddleware() fiber.Handler {
 		clientKey := c.Get(APIKeyHeader)
 
 		if clientKey == "" {
-			return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrAPIKeyMissingKey))
+			return web.HandleError(c, domain.ErrUnauthorizedWithKey(domain.ErrAPIKeyMissingKey))
 		}
 
 		if clientKey != apiKey {
-			return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrAPIKeyInvalidKey))
+			return web.HandleError(c, domain.ErrUnauthorizedWithKey(domain.ErrAPIKeyInvalidKey))
 		}
 
 		return c.Next()

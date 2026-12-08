@@ -10,7 +10,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -84,17 +83,17 @@ func (s *Service) exportMaintenanceScheduleListToPDF(schedules []domain.Maintena
 	pdf.SetFont("noto-regular", "", 10)
 
 	// Localized text
-	reportTitle := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleReportKey, langCode)
-	generatedOnText := utils.GetLocalizedMessage(utils.PDFAssetGeneratedOnKey, langCode)
-	totalSchedulesText := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleTotalKey, langCode)
-	assetTagText := utils.GetLocalizedMessage(utils.PDFAssetAssetTagKey, langCode)
-	assetNameText := utils.GetLocalizedMessage(utils.PDFAssetAssetNameKey, langCode)
-	titleText := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleTitleKey, langCode)
-	maintenanceTypeText := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleTypeKey, langCode)
-	nextScheduledDateText := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleNextDateKey, langCode)
-	isRecurringText := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleRecurringKey, langCode)
-	stateText := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleStateKey, langCode)
-	estimatedCostText := utils.GetLocalizedMessage(utils.PDFMaintenanceScheduleCostKey, langCode)
+	reportTitle := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleReportKey, langCode)
+	generatedOnText := domain.GetLocalizedMessage(domain.PDFAssetGeneratedOnKey, langCode)
+	totalSchedulesText := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleTotalKey, langCode)
+	assetTagText := domain.GetLocalizedMessage(domain.PDFAssetAssetTagKey, langCode)
+	assetNameText := domain.GetLocalizedMessage(domain.PDFAssetAssetNameKey, langCode)
+	titleText := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleTitleKey, langCode)
+	maintenanceTypeText := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleTypeKey, langCode)
+	nextScheduledDateText := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleNextDateKey, langCode)
+	isRecurringText := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleRecurringKey, langCode)
+	stateText := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleStateKey, langCode)
+	estimatedCostText := domain.GetLocalizedMessage(domain.PDFMaintenanceScheduleCostKey, langCode)
 
 	marginLeft := 30.0
 	marginTop := 50.0

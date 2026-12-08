@@ -8,7 +8,6 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
 	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
 // * Repository interface defines the contract for asset movement data operations
@@ -101,7 +100,7 @@ func (s *Service) CreateAssetMovement(ctx context.Context, payload *domain.Creat
 	if assetExists, err := s.AssetService.CheckAssetExists(ctx, payload.AssetID); err != nil {
 		return domain.AssetMovementResponse{}, err
 	} else if !assetExists {
-		return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+		return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 	}
 
 	// * Get current asset information to determine from location/user
@@ -112,7 +111,7 @@ func (s *Service) CreateAssetMovement(ctx context.Context, payload *domain.Creat
 
 	// * Validate destination (must have at least one: ToLocationID or ToUserID)
 	if payload.ToLocationID == nil && payload.ToUserID == nil {
-		return domain.AssetMovementResponse{}, domain.ErrBadRequestWithKey(utils.ErrAssetMovementNoChangeKey)
+		return domain.AssetMovementResponse{}, domain.ErrBadRequestWithKey(domain.ErrAssetMovementNoChangeKey)
 	}
 
 	// * Check if destination location exists
@@ -120,12 +119,12 @@ func (s *Service) CreateAssetMovement(ctx context.Context, payload *domain.Creat
 		if locationExists, err := s.LocationService.CheckLocationExists(ctx, *payload.ToLocationID); err != nil {
 			return domain.AssetMovementResponse{}, err
 		} else if !locationExists {
-			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(utils.ErrLocationNotFoundKey)
+			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(domain.ErrLocationNotFoundKey)
 		}
 
 		// * Check if asset is already in the same location
 		if asset.LocationID != nil && *asset.LocationID == *payload.ToLocationID {
-			return domain.AssetMovementResponse{}, domain.ErrBadRequestWithKey(utils.ErrAssetMovementSameLocationKey)
+			return domain.AssetMovementResponse{}, domain.ErrBadRequestWithKey(domain.ErrAssetMovementSameLocationKey)
 		}
 	}
 
@@ -134,12 +133,12 @@ func (s *Service) CreateAssetMovement(ctx context.Context, payload *domain.Creat
 		if userExists, err := s.UserService.CheckUserExists(ctx, *payload.ToUserID); err != nil {
 			return domain.AssetMovementResponse{}, err
 		} else if !userExists {
-			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 
 		// * Check if asset is already assigned to the same user
 		if asset.AssignedToID != nil && *asset.AssignedToID == *payload.ToUserID {
-			return domain.AssetMovementResponse{}, domain.ErrBadRequestWithKey(utils.ErrAssetMovementNoChangeKey)
+			return domain.AssetMovementResponse{}, domain.ErrBadRequestWithKey(domain.ErrAssetMovementNoChangeKey)
 		}
 	}
 
@@ -147,7 +146,7 @@ func (s *Service) CreateAssetMovement(ctx context.Context, payload *domain.Creat
 	if movedByExists, err := s.UserService.CheckUserExists(ctx, movedBy); err != nil {
 		return domain.AssetMovementResponse{}, err
 	} else if !movedByExists {
-		return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+		return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 	}
 
 	// * Prepare domain asset movement
@@ -212,7 +211,7 @@ func (s *Service) UpdateAssetMovement(ctx context.Context, movementId string, pa
 		if locationExists, err := s.LocationService.CheckLocationExists(ctx, *payload.ToLocationID); err != nil {
 			return domain.AssetMovementResponse{}, err
 		} else if !locationExists {
-			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(utils.ErrLocationNotFoundKey)
+			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(domain.ErrLocationNotFoundKey)
 		}
 	}
 
@@ -221,7 +220,7 @@ func (s *Service) UpdateAssetMovement(ctx context.Context, movementId string, pa
 		if userExists, err := s.UserService.CheckUserExists(ctx, *payload.ToUserID); err != nil {
 			return domain.AssetMovementResponse{}, err
 		} else if !userExists {
-			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.AssetMovementResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 
@@ -251,7 +250,7 @@ func (s *Service) BulkCreateAssetMovements(ctx context.Context, payload *domain.
 	if movedByExists, err := s.UserService.CheckUserExists(ctx, movedBy); err != nil {
 		return domain.BulkCreateAssetMovementsResponse{}, err
 	} else if !movedByExists {
-		return domain.BulkCreateAssetMovementsResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+		return domain.BulkCreateAssetMovementsResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 	}
 
 	// * Validate no duplicates in payload (by asset ID)
@@ -282,7 +281,7 @@ func (s *Service) BulkCreateAssetMovements(ctx context.Context, payload *domain.
 				if locationExists, err := s.LocationService.CheckLocationExists(ctx, *item.ToLocationID); err != nil {
 					return domain.BulkCreateAssetMovementsResponse{}, err
 				} else if !locationExists {
-					return domain.BulkCreateAssetMovementsResponse{}, domain.ErrNotFoundWithKey(utils.ErrLocationNotFoundKey)
+					return domain.BulkCreateAssetMovementsResponse{}, domain.ErrNotFoundWithKey(domain.ErrLocationNotFoundKey)
 				}
 			}
 		}
@@ -297,7 +296,7 @@ func (s *Service) BulkCreateAssetMovements(ctx context.Context, payload *domain.
 				if userExists, err := s.UserService.CheckUserExists(ctx, *item.ToUserID); err != nil {
 					return domain.BulkCreateAssetMovementsResponse{}, err
 				} else if !userExists {
-					return domain.BulkCreateAssetMovementsResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+					return domain.BulkCreateAssetMovementsResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 				}
 			}
 		}
@@ -424,7 +423,7 @@ func (s *Service) GetAssetMovementsByAssetId(ctx context.Context, assetId string
 	if assetExists, err := s.AssetService.CheckAssetExists(ctx, assetId); err != nil {
 		return nil, err
 	} else if !assetExists {
-		return nil, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+		return nil, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 	}
 
 	movements, err := s.Repo.GetAssetMovementsByAssetId(ctx, assetId, params)

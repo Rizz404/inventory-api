@@ -58,13 +58,13 @@ func (s *Service) Register(ctx context.Context, payload *domain.RegisterPayload)
 	if nameExists, err := s.Repo.CheckNameExists(ctx, payload.Name); err != nil {
 		return domain.User{}, err
 	} else if nameExists {
-		return domain.User{}, domain.ErrConflictWithKey(utils.ErrUserNameExistsKey)
+		return domain.User{}, domain.ErrConflictWithKey(domain.ErrUserNameExistsKey)
 	}
 
 	if emailExists, err := s.Repo.CheckEmailExists(ctx, payload.Email); err != nil {
 		return domain.User{}, err
 	} else if emailExists {
-		return domain.User{}, domain.ErrConflictWithKey(utils.ErrUserEmailExistsKey)
+		return domain.User{}, domain.ErrConflictWithKey(domain.ErrUserEmailExistsKey)
 	}
 
 	// * Siapkan user baru
@@ -87,18 +87,18 @@ func (s *Service) Login(ctx context.Context, payload *domain.LoginPayload) (doma
 	// Search by email
 	user, err := s.Repo.GetUserByEmail(ctx, payload.Email)
 	if err != nil {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrInvalidCredentialsKey)
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(domain.ErrInvalidCredentialsKey)
 	}
 
 	// Check if user is active
 	if !user.IsActive {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrUserNotFoundKey) // * Use generic message for security
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(domain.ErrUserNotFoundKey) // * Use generic message for security
 	}
 
 	// Verify password
 	passwordIsValid := utils.CheckPasswordHash(payload.Password, user.PasswordHash)
 	if !passwordIsValid {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrInvalidCredentialsKey)
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(domain.ErrInvalidCredentialsKey)
 	}
 
 	// Create JWT payload with available fields
@@ -159,7 +159,7 @@ func (s *Service) RefreshToken(ctx context.Context, payload *domain.RefreshToken
 	// Validate refresh token
 	claims, err := utils.ValidateRefreshToken(payload.RefreshToken)
 	if err != nil {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrTokenInvalidKey)
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(domain.ErrTokenInvalidKey)
 	}
 
 	// Check if user still exists and is active
@@ -168,18 +168,18 @@ func (s *Service) RefreshToken(ctx context.Context, payload *domain.RefreshToken
 		return domain.AuthResponse{}, err
 	}
 	if !exists {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrUserNotFoundKey)
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(domain.ErrUserNotFoundKey)
 	}
 
 	// Get fresh user data by ID (refresh token only contains user ID)
 	user, err := s.Repo.GetUserById(ctx, claims.IDUser)
 	if err != nil {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrUserNotFoundKey)
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(domain.ErrUserNotFoundKey)
 	}
 
 	// Check if user is still active
 	if !user.IsActive {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrUserNotFoundKey)
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(domain.ErrUserNotFoundKey)
 	}
 
 	// Create new tokens with fresh user data
@@ -259,7 +259,7 @@ func (s *Service) ForgotPassword(ctx context.Context, payload *domain.ForgotPass
 	}
 
 	if err := s.SMTPClient.SendPasswordResetEmail(ctx, payload.Email, code, userName); err != nil {
-		return "", domain.ErrInternalWithKey(utils.ErrEmailSendFailedKey)
+		return "", domain.ErrInternalWithKey(domain.ErrEmailSendFailedKey)
 	}
 
 	return "Reset code sent to your email", nil
@@ -293,7 +293,7 @@ func (s *Service) ResetPassword(ctx context.Context, payload *domain.ResetPasswo
 	// Verify code first
 	entry, ok := s.resetCodes.Load(payload.Email)
 	if !ok {
-		return "", domain.ErrBadRequestWithKey(utils.ErrResetCodeNotFoundKey)
+		return "", domain.ErrBadRequestWithKey(domain.ErrResetCodeNotFoundKey)
 	}
 
 	resetEntry := entry.(resetCodeEntry)
@@ -301,18 +301,18 @@ func (s *Service) ResetPassword(ctx context.Context, payload *domain.ResetPasswo
 	// Check if code expired
 	if time.Now().UTC().After(resetEntry.ExpiresAt) {
 		s.resetCodes.Delete(payload.Email)
-		return "", domain.ErrBadRequestWithKey(utils.ErrResetCodeExpiredKey)
+		return "", domain.ErrBadRequestWithKey(domain.ErrResetCodeExpiredKey)
 	}
 
 	// Check if code matches
 	if resetEntry.Code != payload.Code {
-		return "", domain.ErrBadRequestWithKey(utils.ErrResetCodeInvalidKey)
+		return "", domain.ErrBadRequestWithKey(domain.ErrResetCodeInvalidKey)
 	}
 
 	// Check if user exists
 	_, err := s.Repo.GetUserByEmail(ctx, payload.Email)
 	if err != nil {
-		return "", domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+		return "", domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 	}
 
 	// Hash new password

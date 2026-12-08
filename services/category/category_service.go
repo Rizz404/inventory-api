@@ -94,7 +94,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 	if codeExists, err := s.Repo.CheckCategoryCodeExist(ctx, payload.CategoryCode); err != nil {
 		return domain.CategoryResponse{}, err
 	} else if codeExists {
-		return domain.CategoryResponse{}, domain.ErrConflictWithKey(utils.ErrCategoryCodeExistsKey)
+		return domain.CategoryResponse{}, domain.ErrConflictWithKey(domain.ErrCategoryCodeExistsKey)
 	}
 
 	// * Check if parent category exists if parentId is provided
@@ -102,7 +102,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 		if parentExists, err := s.Repo.CheckCategoryExist(ctx, *payload.ParentID); err != nil {
 			return domain.CategoryResponse{}, err
 		} else if !parentExists {
-			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(utils.ErrCategoryNotFoundKey)
+			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(domain.ErrCategoryNotFoundKey)
 		}
 	}
 
@@ -125,7 +125,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 			}
 			imageURL = &uploadResult.SecureURL
 		} else {
-			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.ImageURL != nil {
 		// Use provided image URL from JSON/form data
@@ -180,7 +180,7 @@ func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.Bulk
 			if parentExists, err := s.Repo.CheckCategoryExist(ctx, *catPayload.ParentID); err != nil {
 				return domain.BulkCreateCategoriesResponse{}, err
 			} else if !parentExists {
-				return domain.BulkCreateCategoriesResponse{}, domain.ErrNotFoundWithKey(utils.ErrCategoryNotFoundKey)
+				return domain.BulkCreateCategoriesResponse{}, domain.ErrNotFoundWithKey(domain.ErrCategoryNotFoundKey)
 			}
 		}
 	}
@@ -192,7 +192,7 @@ func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.Bulk
 			return domain.BulkCreateCategoriesResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateCategoriesResponse{}, domain.ErrConflictWithKey(utils.ErrCategoryCodeExistsKey)
+			return domain.BulkCreateCategoriesResponse{}, domain.ErrConflictWithKey(domain.ErrCategoryCodeExistsKey)
 		}
 	}
 
@@ -266,7 +266,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 		if codeExists, err := s.Repo.CheckCategoryCodeExistExcluding(ctx, *payload.CategoryCode, categoryId); err != nil {
 			return domain.CategoryResponse{}, err
 		} else if codeExists {
-			return domain.CategoryResponse{}, domain.ErrConflictWithKey(utils.ErrCategoryCodeExistsKey)
+			return domain.CategoryResponse{}, domain.ErrConflictWithKey(domain.ErrCategoryCodeExistsKey)
 		}
 	}
 
@@ -275,7 +275,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 		if parentExists, err := s.Repo.CheckCategoryExist(ctx, *payload.ParentID); err != nil {
 			return domain.CategoryResponse{}, err
 		} else if !parentExists {
-			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(utils.ErrCategoryNotFoundKey)
+			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(domain.ErrCategoryNotFoundKey)
 		}
 	}
 
@@ -297,7 +297,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 			newImageURL := uploadResult.SecureURL
 			payload.ImageURL = &newImageURL
 		} else {
-			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.ImageURL != nil && *payload.ImageURL == "" {
 		// If imageUrl is explicitly set to empty string, delete the old image from Cloudinary
@@ -357,7 +357,7 @@ func (s *Service) DeleteCategory(ctx context.Context, categoryId string) error {
 func (s *Service) BulkDeleteCategories(ctx context.Context, payload *domain.BulkDeleteCategoriesPayload) (domain.BulkDeleteCategoriesResponse, error) {
 	// * Validate that IDs are provided
 	if len(payload.IDS) == 0 {
-		return domain.BulkDeleteCategoriesResponse{}, domain.ErrBadRequestWithKey(utils.ErrCategoryIDRequiredKey)
+		return domain.BulkDeleteCategoriesResponse{}, domain.ErrBadRequestWithKey(domain.ErrCategoryIDRequiredKey)
 	}
 
 	// * Perform bulk delete operation

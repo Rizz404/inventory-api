@@ -12,7 +12,6 @@ import (
 	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
 	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
 )
 
@@ -135,7 +134,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 	if tagExists, err := s.Repo.CheckAssetTagExists(ctx, payload.AssetTag); err != nil {
 		return domain.AssetResponse{}, err
 	} else if tagExists {
-		return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+		return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 	}
 
 	// * Check if serial number already exists (if provided)
@@ -143,7 +142,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 		if serialExists, err := s.Repo.CheckSerialNumberExists(ctx, *payload.SerialNumber); err != nil {
 			return domain.AssetResponse{}, err
 		} else if serialExists {
-			return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+			return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 		}
 	}
 
@@ -177,7 +176,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 			}
 			dataMatrixImageURL = uploadResult.SecureURL
 		} else {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.DataMatrixImageUrl != nil {
 		// Use provided data matrix image URL from JSON/form data
@@ -255,13 +254,13 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 	serialSeen := make(map[string]struct{})
 	for _, assetPayload := range payload.Assets {
 		if _, exists := assetTagSeen[assetPayload.AssetTag]; exists {
-			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 		}
 		assetTagSeen[assetPayload.AssetTag] = struct{}{}
 
 		if assetPayload.SerialNumber != nil && *assetPayload.SerialNumber != "" {
 			if _, exists := serialSeen[*assetPayload.SerialNumber]; exists {
-				return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+				return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 			}
 			serialSeen[*assetPayload.SerialNumber] = struct{}{}
 		}
@@ -273,7 +272,7 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 			return domain.BulkCreateAssetsResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 		}
 	}
 
@@ -283,7 +282,7 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 			return domain.BulkCreateAssetsResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+			return domain.BulkCreateAssetsResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 		}
 	}
 
@@ -377,10 +376,10 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 	// * Validate: if category changes, asset tag and data matrix must be provided
 	if payload.CategoryID != nil && *payload.CategoryID != existingAsset.CategoryID {
 		if payload.AssetTag == nil || *payload.AssetTag == "" {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrAssetTagRequiredWhenCategoryChangesKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrAssetTagRequiredWhenCategoryChangesKey)
 		}
 		if dataMatrixImageFile == nil {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrDataMatrixRequiredWhenCategoryChangesKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrDataMatrixRequiredWhenCategoryChangesKey)
 		}
 	}
 
@@ -389,7 +388,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 		if tagExists, err := s.Repo.CheckAssetTagExistsExcluding(ctx, *payload.AssetTag, assetId); err != nil {
 			return domain.AssetResponse{}, err
 		} else if tagExists {
-			return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetTagExistsKey)
+			return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetTagExistsKey)
 		}
 	}
 
@@ -398,7 +397,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 		if serialExists, err := s.Repo.CheckSerialNumberExistsExcluding(ctx, *payload.SerialNumber, assetId); err != nil {
 			return domain.AssetResponse{}, err
 		} else if serialExists {
-			return domain.AssetResponse{}, domain.ErrConflictWithKey(utils.ErrAssetSerialNumberExistsKey)
+			return domain.AssetResponse{}, domain.ErrConflictWithKey(domain.ErrAssetSerialNumberExistsKey)
 		}
 	}
 
@@ -447,7 +446,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 			payload.DataMatrixImageUrl = &uploadResult.SecureURL
 			shouldDeleteOldImage = true
 		} else {
-			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.DataMatrixImageUrl != nil {
 		// Handle data matrix image URL changes from JSON/form data
@@ -509,7 +508,7 @@ func (s *Service) DeleteAsset(ctx context.Context, assetId string) error {
 func (s *Service) BulkDeleteAssets(ctx context.Context, payload *domain.BulkDeleteAssetsPayload) (domain.BulkDeleteAssetsResponse, error) {
 	// * Validate that IDs are provided
 	if len(payload.IDS) == 0 {
-		return domain.BulkDeleteAssetsResponse{}, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey)
+		return domain.BulkDeleteAssetsResponse{}, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey)
 	}
 
 	// * Get assets data to retrieve data matrix image URLs before deletion

@@ -6,7 +6,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
 	"github.com/Rizz404/inventory-api/services/asset_movement"
 	"github.com/gofiber/fiber/v2"
@@ -148,7 +147,7 @@ func (h *AssetMovementHandler) BulkCreateAssetMovements(c *fiber.Ctx) error {
 	// * Get user ID from context (set by auth middleware)
 	userID, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	movements, err := h.Service.BulkCreateAssetMovements(c.Context(), &payload, userID)
@@ -156,7 +155,7 @@ func (h *AssetMovementHandler) BulkCreateAssetMovements(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessAssetMovementsBulkCreatedKey, movements)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessAssetMovementsBulkCreatedKey, movements)
 }
 
 func (h *AssetMovementHandler) CreateAssetMovement(c *fiber.Ctx) error {
@@ -168,7 +167,7 @@ func (h *AssetMovementHandler) CreateAssetMovement(c *fiber.Ctx) error {
 	// * Get user ID from context (set by auth middleware)
 	userID, ok := web.GetUserIDFromContext(c)
 	if !ok {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrUserIDRequiredKey))
 	}
 
 	movement, err := h.Service.CreateAssetMovement(c.Context(), &payload, userID)
@@ -176,13 +175,13 @@ func (h *AssetMovementHandler) CreateAssetMovement(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessAssetMovementCreatedKey, movement)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessAssetMovementCreatedKey, movement)
 }
 
 func (h *AssetMovementHandler) UpdateAssetMovement(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetMovementIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetMovementIDRequiredKey))
 	}
 
 	var payload domain.UpdateAssetMovementPayload
@@ -198,13 +197,13 @@ func (h *AssetMovementHandler) UpdateAssetMovement(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementUpdatedKey, movement)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementUpdatedKey, movement)
 }
 
 func (h *AssetMovementHandler) DeleteAssetMovement(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetMovementIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetMovementIDRequiredKey))
 	}
 
 	err := h.Service.DeleteAssetMovement(c.Context(), id)
@@ -212,7 +211,7 @@ func (h *AssetMovementHandler) DeleteAssetMovement(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementDeletedKey, nil)
 }
 
 func (h *AssetMovementHandler) BulkDeleteAssetMovements(c *fiber.Ctx) error {
@@ -226,7 +225,7 @@ func (h *AssetMovementHandler) BulkDeleteAssetMovements(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementsBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementsBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -248,7 +247,7 @@ func (h *AssetMovementHandler) GetAssetMovementsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessAssetMovementRetrievedKey, movements, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessAssetMovementRetrievedKey, movements, int(total), limit, (offset/limit)+1)
 }
 
 func (h *AssetMovementHandler) GetAssetMovementsCursor(c *fiber.Ctx) error {
@@ -275,13 +274,13 @@ func (h *AssetMovementHandler) GetAssetMovementsCursor(c *fiber.Ctx) error {
 		nextCursor = movements[len(movements)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessAssetMovementRetrievedKey, movements, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessAssetMovementRetrievedKey, movements, nextCursor, hasNextPage, limit)
 }
 
 func (h *AssetMovementHandler) GetAssetMovementById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetMovementIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetMovementIDRequiredKey))
 	}
 
 	// * Get language from headers
@@ -292,13 +291,13 @@ func (h *AssetMovementHandler) GetAssetMovementById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementRetrievedKey, movement)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementRetrievedKey, movement)
 }
 
 func (h *AssetMovementHandler) GetAssetMovementsByAssetId(c *fiber.Ctx) error {
 	assetId := c.Params("assetId")
 	if assetId == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey))
 	}
 
 	params, err := h.parseAssetMovementFiltersAndSort(c)
@@ -318,13 +317,13 @@ func (h *AssetMovementHandler) GetAssetMovementsByAssetId(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementRetrievedKey, movements)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementRetrievedKey, movements)
 }
 
 func (h *AssetMovementHandler) CheckAssetMovementExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetMovementIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetMovementIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckAssetMovementExists(c.Context(), id)
@@ -332,7 +331,7 @@ func (h *AssetMovementHandler) CheckAssetMovementExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *AssetMovementHandler) CountAssetMovements(c *fiber.Ctx) error {
@@ -346,7 +345,7 @@ func (h *AssetMovementHandler) CountAssetMovements(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementCountedKey, count)
 }
 
 func (h *AssetMovementHandler) GetAssetMovementStatistics(c *fiber.Ctx) error {
@@ -355,7 +354,7 @@ func (h *AssetMovementHandler) GetAssetMovementStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetMovementStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetMovementStatisticsRetrievedKey, stats)
 }
 
 // *===========================EXPORT===========================*

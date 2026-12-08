@@ -95,13 +95,13 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 	if nameExists, err := s.Repo.CheckNameExists(ctx, payload.Name); err != nil {
 		return domain.UserResponse{}, err
 	} else if nameExists {
-		return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserNameExistsKey)
+		return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserNameExistsKey)
 	}
 
 	if emailExists, err := s.Repo.CheckEmailExists(ctx, payload.Email); err != nil {
 		return domain.UserResponse{}, err
 	} else if emailExists {
-		return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserEmailExistsKey)
+		return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserEmailExistsKey)
 	}
 
 	// Set default language if not provided
@@ -129,7 +129,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 			}
 			avatarURL = &uploadResult.SecureURL
 		} else {
-			return domain.UserResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.UserResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.AvatarURL != nil {
 		// Use provided avatar URL from JSON/form data
@@ -209,7 +209,7 @@ func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreat
 			return domain.BulkCreateUsersResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(utils.ErrUserNameExistsKey)
+			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(domain.ErrUserNameExistsKey)
 		}
 	}
 
@@ -219,7 +219,7 @@ func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreat
 			return domain.BulkCreateUsersResponse{}, err
 		}
 		if exists {
-			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(utils.ErrUserEmailExistsKey)
+			return domain.BulkCreateUsersResponse{}, domain.ErrConflictWithKey(domain.ErrUserEmailExistsKey)
 		}
 	}
 
@@ -277,7 +277,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 		if nameExists, err := s.Repo.CheckNameExistsExcluding(ctx, *payload.Name, userId); err != nil {
 			return domain.UserResponse{}, err
 		} else if nameExists {
-			return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserNameExistsKey)
+			return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserNameExistsKey)
 		}
 	}
 
@@ -285,7 +285,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 		if emailExists, err := s.Repo.CheckEmailExistsExcluding(ctx, *payload.Email, userId); err != nil {
 			return domain.UserResponse{}, err
 		} else if emailExists {
-			return domain.UserResponse{}, domain.ErrConflictWithKey(utils.ErrUserEmailExistsKey)
+			return domain.UserResponse{}, domain.ErrConflictWithKey(domain.ErrUserEmailExistsKey)
 		}
 	}
 
@@ -311,7 +311,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 			payload.AvatarURL = &uploadResult.SecureURL
 			// Note: Cloudinary will automatically overwrite old avatar due to same public ID
 		} else {
-			return domain.UserResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
+			return domain.UserResponse{}, domain.ErrBadRequestWithKey(domain.ErrCloudinaryConfigKey)
 		}
 	} else if payload.AvatarURL != nil {
 		// Handle avatar URL changes from JSON/form data
@@ -402,7 +402,7 @@ func (s *Service) ChangeCurrentUserPassword(ctx context.Context, currentUserId s
 
 	// Verify old password matches
 	if !utils.CheckPasswordHash(payload.OldPassword, existingUser.PasswordHash) {
-		return domain.ErrBadRequestWithKey(utils.ErrInvalidOldPasswordKey)
+		return domain.ErrBadRequestWithKey(domain.ErrInvalidOldPasswordKey)
 	}
 
 	// Hash new password

@@ -8,7 +8,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
-	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/internal/web"
 	"github.com/Rizz404/inventory-api/services/asset"
 	"github.com/gofiber/fiber/v2"
@@ -212,7 +211,7 @@ func (h *AssetHandler) CreateAsset(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessAssetCreatedKey, asset)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessAssetCreatedKey, asset)
 }
 
 func (h *AssetHandler) BulkCreateAssets(c *fiber.Ctx) error {
@@ -229,13 +228,13 @@ func (h *AssetHandler) BulkCreateAssets(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusCreated, utils.SuccessAssetsBulkCreatedKey, assets)
+	return web.Success(c, fiber.StatusCreated, domain.SuccessAssetsBulkCreatedKey, assets)
 }
 
 func (h *AssetHandler) UpdateAsset(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey))
 	}
 
 	var payload domain.UpdateAssetPayload
@@ -272,13 +271,13 @@ func (h *AssetHandler) UpdateAsset(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetUpdatedKey, asset)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetUpdatedKey, asset)
 }
 
 func (h *AssetHandler) DeleteAsset(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey))
 	}
 
 	err := h.Service.DeleteAsset(c.Context(), id)
@@ -286,7 +285,7 @@ func (h *AssetHandler) DeleteAsset(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetDeletedKey, nil)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetDeletedKey, nil)
 }
 
 func (h *AssetHandler) BulkDeleteAssets(c *fiber.Ctx) error {
@@ -300,7 +299,7 @@ func (h *AssetHandler) BulkDeleteAssets(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetsBulkDeletedKey, result)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetsBulkDeletedKey, result)
 }
 
 // *===========================QUERY===========================*
@@ -322,7 +321,7 @@ func (h *AssetHandler) GetAssetsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, utils.SuccessAssetRetrievedKey, assets, int(total), limit, (offset/limit)+1)
+	return web.SuccessWithOffsetInfo(c, fiber.StatusOK, domain.SuccessAssetRetrievedKey, assets, int(total), limit, (offset/limit)+1)
 }
 
 func (h *AssetHandler) GetAssetsCursor(c *fiber.Ctx) error {
@@ -349,13 +348,13 @@ func (h *AssetHandler) GetAssetsCursor(c *fiber.Ctx) error {
 		nextCursor = assets[len(assets)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessAssetRetrievedKey, assets, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessAssetRetrievedKey, assets, nextCursor, hasNextPage, limit)
 }
 
 func (h *AssetHandler) GetAssetById(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey))
 	}
 
 	// * Get language from headers
@@ -366,13 +365,13 @@ func (h *AssetHandler) GetAssetById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetRetrievedKey, asset)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetRetrievedKey, asset)
 }
 
 func (h *AssetHandler) GetAssetByAssetTag(c *fiber.Ctx) error {
 	tag := c.Params("tag")
 	if tag == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetTagRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetTagRequiredKey))
 	}
 
 	// * Get language from headers
@@ -383,13 +382,13 @@ func (h *AssetHandler) GetAssetByAssetTag(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetRetrievedByTagKey, asset)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetRetrievedByTagKey, asset)
 }
 
 func (h *AssetHandler) CheckAssetExists(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetIDRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetIDRequiredKey))
 	}
 
 	exists, err := h.Service.CheckAssetExists(c.Context(), id)
@@ -397,13 +396,13 @@ func (h *AssetHandler) CheckAssetExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *AssetHandler) CheckAssetTagExists(c *fiber.Ctx) error {
 	tag := c.Params("tag")
 	if tag == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetTagRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetTagRequiredKey))
 	}
 
 	exists, err := h.Service.CheckAssetTagExists(c.Context(), tag)
@@ -411,13 +410,13 @@ func (h *AssetHandler) CheckAssetTagExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetTagExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetTagExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *AssetHandler) CheckSerialNumberExists(c *fiber.Ctx) error {
 	serial := c.Params("serial")
 	if serial == "" {
-		return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrAssetSerialNumberRequiredKey))
+		return web.HandleError(c, domain.ErrBadRequestWithKey(domain.ErrAssetSerialNumberRequiredKey))
 	}
 
 	exists, err := h.Service.CheckSerialNumberExists(c.Context(), serial)
@@ -425,7 +424,7 @@ func (h *AssetHandler) CheckSerialNumberExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetSerialNumberExistenceCheckedKey, map[string]bool{"exists": exists})
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetSerialNumberExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
 func (h *AssetHandler) CountAssets(c *fiber.Ctx) error {
@@ -439,7 +438,7 @@ func (h *AssetHandler) CountAssets(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetCountedKey, count)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetCountedKey, count)
 }
 
 func (h *AssetHandler) GetAssetStatistics(c *fiber.Ctx) error {
@@ -448,7 +447,7 @@ func (h *AssetHandler) GetAssetStatistics(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetStatisticsRetrievedKey, stats)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetStatisticsRetrievedKey, stats)
 }
 
 func (h *AssetHandler) GenerateAssetTagSuggestion(c *fiber.Ctx) error {
@@ -463,7 +462,7 @@ func (h *AssetHandler) GenerateAssetTagSuggestion(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessAssetTagGeneratedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessAssetTagGeneratedKey, response)
 }
 
 func (h *AssetHandler) GenerateBulkAssetTags(c *fiber.Ctx) error {
@@ -478,7 +477,7 @@ func (h *AssetHandler) GenerateBulkAssetTags(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessBulkAssetTagsGeneratedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessBulkAssetTagsGeneratedKey, response)
 }
 
 func (h *AssetHandler) UploadBulkDataMatrixImages(c *fiber.Ctx) error {
@@ -517,7 +516,7 @@ func (h *AssetHandler) UploadBulkDataMatrixImages(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessBulkDataMatrixUploadedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessBulkDataMatrixUploadedKey, response)
 }
 
 func (h *AssetHandler) DeleteBulkDataMatrixImages(c *fiber.Ctx) error {
@@ -532,7 +531,7 @@ func (h *AssetHandler) DeleteBulkDataMatrixImages(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessBulkDataMatrixDeletedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessBulkDataMatrixDeletedKey, response)
 }
 
 // *===========================EXPORT===========================*
@@ -632,7 +631,7 @@ func (h *AssetHandler) GetAvailableAssetImages(c *fiber.Ctx) error {
 		nextCursor = images[len(images)-1].ID
 	}
 
-	return web.SuccessWithCursor(c, fiber.StatusOK, utils.SuccessImagesRetrievedKey, images, nextCursor, hasNextPage, limit)
+	return web.SuccessWithCursor(c, fiber.StatusOK, domain.SuccessImagesRetrievedKey, images, nextCursor, hasNextPage, limit)
 }
 
 func (h *AssetHandler) UploadTemplateImages(c *fiber.Ctx) error {
@@ -665,7 +664,7 @@ func (h *AssetHandler) UploadTemplateImages(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessTemplateImagesUploadedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessTemplateImagesUploadedKey, response)
 }
 
 // *===========================ASSET IMAGES (INDEPENDENT OPERATIONS)===========================*
@@ -711,7 +710,7 @@ func (h *AssetHandler) UploadBulkAssetImages(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessBulkAssetImagesUploadedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessBulkAssetImagesUploadedKey, response)
 }
 
 func (h *AssetHandler) DeleteBulkAssetImages(c *fiber.Ctx) error {
@@ -726,5 +725,5 @@ func (h *AssetHandler) DeleteBulkAssetImages(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	return web.Success(c, fiber.StatusOK, utils.SuccessBulkAssetImagesDeletedKey, response)
+	return web.Success(c, fiber.StatusOK, domain.SuccessBulkAssetImagesDeletedKey, response)
 }

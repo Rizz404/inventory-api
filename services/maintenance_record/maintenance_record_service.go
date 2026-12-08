@@ -87,7 +87,7 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 	if exists, err := s.AssetService.CheckAssetExists(ctx, payload.AssetID); err != nil {
 		return domain.MaintenanceRecordResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 	}
 
 	// Determine performer: use payload if provided, otherwise fallback to performedBy param
@@ -103,14 +103,14 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 		if exists, err := s.UserService.CheckUserExists(ctx, *performerPtr); err != nil {
 			return domain.MaintenanceRecordResponse{}, err
 		} else if !exists {
-			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 
 	// Parse date
 	maintenanceDate, err := time.ParseInLocation("2006-01-02", payload.MaintenanceDate, time.UTC)
 	if err != nil {
-		return domain.MaintenanceRecordResponse{}, domain.ErrBadRequestWithKey(utils.ErrMaintenanceRecordDateRequiredKey)
+		return domain.MaintenanceRecordResponse{}, domain.ErrBadRequestWithKey(domain.ErrMaintenanceRecordDateRequiredKey)
 	}
 
 	// Parse completion date if provided
@@ -163,7 +163,7 @@ func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, 
 	if exists, err := s.Repo.CheckRecordExist(ctx, recordId); err != nil {
 		return domain.MaintenanceRecordResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrMaintenanceRecordNotFoundKey)
+		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrMaintenanceRecordNotFoundKey)
 	}
 
 	// Validate performer if being updated
@@ -171,7 +171,7 @@ func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, 
 		if exists, err := s.UserService.CheckUserExists(ctx, *payload.PerformedByUser); err != nil {
 			return domain.MaintenanceRecordResponse{}, err
 		} else if !exists {
-			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 
@@ -217,7 +217,7 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 			if exists, err := s.AssetService.CheckAssetExists(ctx, item.AssetID); err != nil {
 				return domain.BulkCreateMaintenanceRecordsResponse{}, err
 			} else if !exists {
-				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 			}
 		}
 	}
@@ -252,7 +252,7 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 			if exists, err := s.UserService.CheckUserExists(ctx, *performerPtr); err != nil {
 				return domain.BulkCreateMaintenanceRecordsResponse{}, err
 			} else if !exists {
-				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+				return domain.BulkCreateMaintenanceRecordsResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 			}
 		}
 

@@ -10,7 +10,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -89,18 +88,18 @@ func (s *Service) exportAssetMovementListToPDF(movements []domain.AssetMovementR
 	pdf.SetFont("noto-regular", "", 10)
 
 	// Get localized text
-	reportTitle := utils.GetLocalizedMessage(utils.PDFAssetMovementReportKey, langCode)
-	generatedOnText := utils.GetLocalizedMessage(utils.PDFAssetGeneratedOnKey, langCode)
-	totalMovementsText := utils.GetLocalizedMessage(utils.PDFAssetMovementTotalKey, langCode)
-	assetTagText := utils.GetLocalizedMessage(utils.PDFAssetAssetTagKey, langCode)
-	assetNameText := utils.GetLocalizedMessage(utils.PDFAssetAssetNameKey, langCode)
-	fromLocationText := utils.GetLocalizedMessage(utils.PDFAssetMovementFromLocationKey, langCode)
-	toLocationText := utils.GetLocalizedMessage(utils.PDFAssetMovementToLocationKey, langCode)
-	fromUserText := utils.GetLocalizedMessage(utils.PDFAssetMovementFromUserKey, langCode)
-	toUserText := utils.GetLocalizedMessage(utils.PDFAssetMovementToUserKey, langCode)
-	movedByText := utils.GetLocalizedMessage(utils.PDFAssetMovementMovedByKey, langCode)
-	movementDateText := utils.GetLocalizedMessage(utils.PDFAssetMovementDateKey, langCode)
-	notesText := utils.GetLocalizedMessage(utils.PDFAssetMovementNotesKey, langCode)
+	reportTitle := domain.GetLocalizedMessage(domain.PDFAssetMovementReportKey, langCode)
+	generatedOnText := domain.GetLocalizedMessage(domain.PDFAssetGeneratedOnKey, langCode)
+	totalMovementsText := domain.GetLocalizedMessage(domain.PDFAssetMovementTotalKey, langCode)
+	assetTagText := domain.GetLocalizedMessage(domain.PDFAssetAssetTagKey, langCode)
+	assetNameText := domain.GetLocalizedMessage(domain.PDFAssetAssetNameKey, langCode)
+	fromLocationText := domain.GetLocalizedMessage(domain.PDFAssetMovementFromLocationKey, langCode)
+	toLocationText := domain.GetLocalizedMessage(domain.PDFAssetMovementToLocationKey, langCode)
+	fromUserText := domain.GetLocalizedMessage(domain.PDFAssetMovementFromUserKey, langCode)
+	toUserText := domain.GetLocalizedMessage(domain.PDFAssetMovementToUserKey, langCode)
+	movedByText := domain.GetLocalizedMessage(domain.PDFAssetMovementMovedByKey, langCode)
+	movementDateText := domain.GetLocalizedMessage(domain.PDFAssetMovementDateKey, langCode)
+	notesText := domain.GetLocalizedMessage(domain.PDFAssetMovementNotesKey, langCode)
 
 	// Page setup
 	marginLeft := 30.0

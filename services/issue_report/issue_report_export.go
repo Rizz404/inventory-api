@@ -10,7 +10,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -86,17 +85,17 @@ func (s *Service) exportIssueReportListToPDF(reports []domain.IssueReportRespons
 	pdf.SetFont("noto-regular", "", 10)
 
 	// Localized text
-	reportTitle := utils.GetLocalizedMessage(utils.PDFIssueReportReportKey, langCode)
-	generatedOnText := utils.GetLocalizedMessage(utils.PDFAssetGeneratedOnKey, langCode)
-	totalReportsText := utils.GetLocalizedMessage(utils.PDFIssueReportTotalKey, langCode)
-	assetTagText := utils.GetLocalizedMessage(utils.PDFAssetAssetTagKey, langCode)
-	assetNameText := utils.GetLocalizedMessage(utils.PDFAssetAssetNameKey, langCode)
-	titleText := utils.GetLocalizedMessage(utils.PDFIssueReportTitleKey, langCode)
-	issueTypeText := utils.GetLocalizedMessage(utils.PDFIssueReportTypeKey, langCode)
-	priorityText := utils.GetLocalizedMessage(utils.PDFIssueReportPriorityKey, langCode)
-	statusText := utils.GetLocalizedMessage(utils.PDFAssetStatusKey, langCode)
-	reportedByText := utils.GetLocalizedMessage(utils.PDFIssueReportReportedByKey, langCode)
-	reportedDateText := utils.GetLocalizedMessage(utils.PDFIssueReportReportedDateKey, langCode)
+	reportTitle := domain.GetLocalizedMessage(domain.PDFIssueReportReportKey, langCode)
+	generatedOnText := domain.GetLocalizedMessage(domain.PDFAssetGeneratedOnKey, langCode)
+	totalReportsText := domain.GetLocalizedMessage(domain.PDFIssueReportTotalKey, langCode)
+	assetTagText := domain.GetLocalizedMessage(domain.PDFAssetAssetTagKey, langCode)
+	assetNameText := domain.GetLocalizedMessage(domain.PDFAssetAssetNameKey, langCode)
+	titleText := domain.GetLocalizedMessage(domain.PDFIssueReportTitleKey, langCode)
+	issueTypeText := domain.GetLocalizedMessage(domain.PDFIssueReportTypeKey, langCode)
+	priorityText := domain.GetLocalizedMessage(domain.PDFIssueReportPriorityKey, langCode)
+	statusText := domain.GetLocalizedMessage(domain.PDFAssetStatusKey, langCode)
+	reportedByText := domain.GetLocalizedMessage(domain.PDFIssueReportReportedByKey, langCode)
+	reportedDateText := domain.GetLocalizedMessage(domain.PDFIssueReportReportedDateKey, langCode)
 
 	marginLeft := 30.0
 	marginTop := 50.0

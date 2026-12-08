@@ -10,7 +10,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
-	"github.com/Rizz404/inventory-api/internal/utils"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -86,17 +85,17 @@ func (s *Service) exportMaintenanceRecordListToPDF(records []domain.MaintenanceR
 	pdf.SetFont("noto-regular", "", 10)
 
 	// Localized text
-	reportTitle := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordReportKey, langCode)
-	generatedOnText := utils.GetLocalizedMessage(utils.PDFAssetGeneratedOnKey, langCode)
-	totalRecordsText := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordTotalKey, langCode)
-	assetTagText := utils.GetLocalizedMessage(utils.PDFAssetAssetTagKey, langCode)
-	assetNameText := utils.GetLocalizedMessage(utils.PDFAssetAssetNameKey, langCode)
-	titleText := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordTitleKey, langCode)
-	maintenanceDateText := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordDateKey, langCode)
-	completionDateText := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordCompletionKey, langCode)
-	performerText := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordPerformerKey, langCode)
-	resultText := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordResultKey, langCode)
-	costText := utils.GetLocalizedMessage(utils.PDFMaintenanceRecordCostKey, langCode)
+	reportTitle := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordReportKey, langCode)
+	generatedOnText := domain.GetLocalizedMessage(domain.PDFAssetGeneratedOnKey, langCode)
+	totalRecordsText := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordTotalKey, langCode)
+	assetTagText := domain.GetLocalizedMessage(domain.PDFAssetAssetTagKey, langCode)
+	assetNameText := domain.GetLocalizedMessage(domain.PDFAssetAssetNameKey, langCode)
+	titleText := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordTitleKey, langCode)
+	maintenanceDateText := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordDateKey, langCode)
+	completionDateText := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordCompletionKey, langCode)
+	performerText := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordPerformerKey, langCode)
+	resultText := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordResultKey, langCode)
+	costText := domain.GetLocalizedMessage(domain.PDFMaintenanceRecordCostKey, langCode)
 
 	marginLeft := 30.0
 	marginTop := 50.0

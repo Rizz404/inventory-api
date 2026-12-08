@@ -95,20 +95,20 @@ func (s *Service) CreateMaintenanceSchedule(ctx context.Context, payload *domain
 		if exists, err := s.UserService.CheckUserExists(ctx, createdBy); err != nil {
 			return domain.MaintenanceScheduleResponse{}, err
 		} else if !exists {
-			return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 	// Validate asset exists
 	if exists, err := s.AssetService.CheckAssetExists(ctx, payload.AssetID); err != nil {
 		return domain.MaintenanceScheduleResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 	}
 
 	// Parse next scheduled date in UTC
 	nextScheduledDate, err := time.ParseInLocation("2006-01-02", payload.NextScheduledDate, time.UTC)
 	if err != nil {
-		return domain.MaintenanceScheduleResponse{}, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleDateRequiredKey)
+		return domain.MaintenanceScheduleResponse{}, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleDateRequiredKey)
 	}
 
 	// Set defaults
@@ -169,7 +169,7 @@ func (s *Service) UpdateMaintenanceSchedule(ctx context.Context, scheduleId stri
 	if exists, err := s.Repo.CheckScheduleExist(ctx, scheduleId); err != nil {
 		return domain.MaintenanceScheduleResponse{}, err
 	} else if !exists {
-		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(utils.ErrMaintenanceScheduleNotFoundKey)
+		return domain.MaintenanceScheduleResponse{}, domain.ErrNotFoundWithKey(domain.ErrMaintenanceScheduleNotFoundKey)
 	}
 
 	updated, err := s.Repo.UpdateSchedule(ctx, scheduleId, payload)
@@ -199,7 +199,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 		if exists, err := s.UserService.CheckUserExists(ctx, createdBy); err != nil {
 			return domain.BulkCreateMaintenanceSchedulesResponse{}, err
 		} else if !exists {
-			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(utils.ErrUserNotFoundKey)
+			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(domain.ErrUserNotFoundKey)
 		}
 	}
 
@@ -211,7 +211,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 			if exists, err := s.AssetService.CheckAssetExists(ctx, item.AssetID); err != nil {
 				return domain.BulkCreateMaintenanceSchedulesResponse{}, err
 			} else if !exists {
-				return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+				return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrNotFoundWithKey(domain.ErrAssetNotFoundKey)
 			}
 		}
 	}
@@ -221,7 +221,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 	for i, item := range payload.MaintenanceSchedules {
 		nextScheduledDate, err := time.ParseInLocation("2006-01-02", item.NextScheduledDate, time.UTC)
 		if err != nil {
-			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrBadRequestWithKey(utils.ErrMaintenanceScheduleDateRequiredKey)
+			return domain.BulkCreateMaintenanceSchedulesResponse{}, domain.ErrBadRequestWithKey(domain.ErrMaintenanceScheduleDateRequiredKey)
 		}
 
 		isRecurring := false
