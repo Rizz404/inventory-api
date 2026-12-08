@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 
 	"github.com/boombuler/barcode"
 	"github.com/boombuler/barcode/datamatrix"
@@ -49,7 +48,7 @@ func (s *Service) ExportAssetList(ctx context.Context, payload *domain.ExportAss
 	}
 
 	// Convert to responses
-	assetResponses := mapper.AssetsToResponses(assets, langCode)
+	assetResponses := domain.AssetsToResponses(assets, langCode)
 
 	switch payload.Format {
 	case domain.ExportFormatPDF:
@@ -833,7 +832,7 @@ func (s *Service) ExportAssetDataMatrix(ctx context.Context, payload *domain.Exp
 	// Convert to responses
 	assetResponses := make([]domain.AssetResponse, 0, len(assets))
 	for _, asset := range assets {
-		assetResponses = append(assetResponses, mapper.AssetToResponse(&asset, langCode))
+		assetResponses = append(assetResponses, domain.AssetToResponse(&asset, langCode))
 	}
 
 	// Generate PDF with data matrix grid

@@ -7,7 +7,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
 )
@@ -180,7 +179,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&createdUser), nil
+	return domain.UserToResponse(&createdUser), nil
 }
 
 func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreateUsersPayload) (domain.BulkCreateUsersResponse, error) {
@@ -259,7 +258,7 @@ func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreat
 	}
 
 	response := domain.BulkCreateUsersResponse{
-		Users: mapper.UsersToResponses(createdUsers),
+		Users: domain.UsersToResponses(createdUsers),
 	}
 
 	return response, nil
@@ -339,7 +338,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&updatedUser), nil
+	return domain.UserToResponse(&updatedUser), nil
 }
 
 func (s *Service) DeleteUser(ctx context.Context, userId string) error {
@@ -433,7 +432,7 @@ func (s *Service) GetUsersPaginated(ctx context.Context, params domain.UserParam
 	}
 
 	// * Convert to UserResponse using mapper
-	userResponses := mapper.UsersToResponses(users)
+	userResponses := domain.UsersToResponses(users)
 
 	return userResponses, count, nil
 }
@@ -445,7 +444,7 @@ func (s *Service) GetUsersCursor(ctx context.Context, params domain.UserParams) 
 	}
 
 	// * Convert to UserResponse using mapper
-	userResponses := mapper.UsersToResponses(users)
+	userResponses := domain.UsersToResponses(users)
 
 	return userResponses, nil
 }
@@ -457,7 +456,7 @@ func (s *Service) GetUserById(ctx context.Context, userId string) (domain.UserRe
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&user), nil
+	return domain.UserToResponse(&user), nil
 }
 
 func (s *Service) GetUserByName(ctx context.Context, name string) (domain.UserResponse, error) {
@@ -467,7 +466,7 @@ func (s *Service) GetUserByName(ctx context.Context, name string) (domain.UserRe
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&user), nil
+	return domain.UserToResponse(&user), nil
 }
 
 func (s *Service) GetUserByEmail(ctx context.Context, email string) (domain.UserResponse, error) {
@@ -477,7 +476,7 @@ func (s *Service) GetUserByEmail(ctx context.Context, email string) (domain.User
 	}
 
 	// * Convert to UserResponse using mapper
-	return mapper.UserToResponse(&user), nil
+	return domain.UserToResponse(&user), nil
 }
 
 func (s *Service) CheckUserExists(ctx context.Context, userId string) (bool, error) {
@@ -519,7 +518,7 @@ func (s *Service) GetUserStatistics(ctx context.Context) (domain.UserStatisticsR
 	}
 
 	// Convert to UserStatisticsResponse using mapper
-	return mapper.StatisticsToResponse(&stats), nil
+	return domain.StatisticsToResponse(&stats), nil
 }
 
 func (s *Service) GetUserPersonalStatistics(ctx context.Context, userId string) (domain.UserPersonalStatisticsResponse, error) {
@@ -541,5 +540,5 @@ func (s *Service) GetUserPersonalStatistics(ctx context.Context, userId string) 
 	stats.Role = user.Role
 
 	// Convert to response using mapper
-	return mapper.PersonalStatisticsToResponse(&stats), nil
+	return domain.PersonalStatisticsToResponse(&stats), nil
 }

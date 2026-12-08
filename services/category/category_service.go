@@ -10,7 +10,6 @@ import (
 	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
 	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
 )
@@ -160,7 +159,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 	}
 
 	// * Convert to CategoryResponse using mapper
-	return mapper.CategoryToResponse(&createdCategory, mapper.DefaultLangCode), nil
+	return domain.CategoryToResponse(&createdCategory, domain.DefaultLangCode), nil
 }
 
 func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.BulkCreateCategoriesPayload) (domain.BulkCreateCategoriesResponse, error) {
@@ -248,7 +247,7 @@ func (s *Service) BulkCreateCategories(ctx context.Context, payload *domain.Bulk
 	}
 
 	response := domain.BulkCreateCategoriesResponse{
-		Categories: mapper.CategoriesToResponses(createdCategories, mapper.DefaultLangCode),
+		Categories: domain.CategoriesToResponses(createdCategories, domain.DefaultLangCode),
 	}
 
 	return response, nil
@@ -343,7 +342,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 	s.sendCategoryUpdatedNotificationToAdmins(ctx, &updatedCategory)
 
 	// * Convert to CategoryResponse using mapper with requested lang code
-	return mapper.CategoryToResponse(&updatedCategory, langCode), nil
+	return domain.CategoryToResponse(&updatedCategory, langCode), nil
 }
 
 func (s *Service) DeleteCategory(ctx context.Context, categoryId string) error {
@@ -389,7 +388,7 @@ func (s *Service) GetCategoriesPaginated(ctx context.Context, params domain.Cate
 	}
 
 	// Convert Category to CategoryResponse using mapper (includes translations)
-	responses := mapper.CategoriesToResponses(categories, langCode)
+	responses := domain.CategoriesToResponses(categories, langCode)
 
 	return responses, count, nil
 }
@@ -401,7 +400,7 @@ func (s *Service) GetCategoriesCursor(ctx context.Context, params domain.Categor
 	}
 
 	// Convert Category to CategoryResponse using mapper (includes translations)
-	responses := mapper.CategoriesToResponses(categories, langCode)
+	responses := domain.CategoriesToResponses(categories, langCode)
 
 	return responses, nil
 }
@@ -413,7 +412,7 @@ func (s *Service) GetCategoryById(ctx context.Context, categoryId string, langCo
 	}
 
 	// * Convert to CategoryResponse using mapper
-	return mapper.CategoryToResponse(&category, langCode), nil
+	return domain.CategoryToResponse(&category, langCode), nil
 }
 
 func (s *Service) GetCategoryByCode(ctx context.Context, categoryCode string, langCode string) (domain.CategoryResponse, error) {
@@ -423,7 +422,7 @@ func (s *Service) GetCategoryByCode(ctx context.Context, categoryCode string, la
 	}
 
 	// * Convert to CategoryResponse using mapper
-	return mapper.CategoryToResponse(&category, langCode), nil
+	return domain.CategoryToResponse(&category, langCode), nil
 }
 
 func (s *Service) CheckCategoryExists(ctx context.Context, categoryId string) (bool, error) {
@@ -457,7 +456,7 @@ func (s *Service) GetCategoryStatistics(ctx context.Context) (domain.CategorySta
 	}
 
 	// Convert to CategoryStatisticsResponse using mapper
-	return mapper.CategoryStatisticsToResponse(&stats), nil
+	return domain.CategoryStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*

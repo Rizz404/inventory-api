@@ -8,7 +8,6 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -119,7 +118,7 @@ func (s *Service) CreateLocation(ctx context.Context, payload *domain.CreateLoca
 	go s.autoTranslateCreateLocationAsync(createdLocation.ID, payload.Translations)
 
 	// * Convert to LocationResponse using mapper
-	return mapper.LocationToResponse(&createdLocation, mapper.DefaultLangCode), nil
+	return domain.LocationToResponse(&createdLocation, domain.DefaultLangCode), nil
 }
 
 func (s *Service) BulkCreateLocations(ctx context.Context, payload *domain.BulkCreateLocationsPayload) (domain.BulkCreateLocationsResponse, error) {
@@ -172,7 +171,7 @@ func (s *Service) BulkCreateLocations(ctx context.Context, payload *domain.BulkC
 	}
 
 	response := domain.BulkCreateLocationsResponse{
-		Locations: mapper.LocationsToResponses(createdLocations, mapper.DefaultLangCode),
+		Locations: domain.LocationsToResponses(createdLocations, domain.DefaultLangCode),
 	}
 
 	return response, nil
@@ -208,7 +207,7 @@ func (s *Service) UpdateLocation(ctx context.Context, locationId string, payload
 	s.sendLocationUpdatedNotificationToAdmins(ctx, &updatedLocation)
 
 	// * Convert to LocationResponse using mapper with requested lang code
-	return mapper.LocationToResponse(&updatedLocation, langCode), nil
+	return domain.LocationToResponse(&updatedLocation, langCode), nil
 }
 
 func (s *Service) DeleteLocation(ctx context.Context, locationId string) error {
@@ -254,7 +253,7 @@ func (s *Service) GetLocationsPaginated(ctx context.Context, params domain.Locat
 	}
 
 	// Convert Location to LocationResponse using mapper (includes translations)
-	responses := mapper.LocationsToResponses(locations, langCode)
+	responses := domain.LocationsToResponses(locations, langCode)
 
 	return responses, count, nil
 }
@@ -266,7 +265,7 @@ func (s *Service) GetLocationsCursor(ctx context.Context, params domain.Location
 	}
 
 	// Convert Location to LocationResponse using mapper (includes translations)
-	responses := mapper.LocationsToResponses(locations, langCode)
+	responses := domain.LocationsToResponses(locations, langCode)
 
 	return responses, nil
 }
@@ -278,7 +277,7 @@ func (s *Service) GetLocationById(ctx context.Context, locationId string, langCo
 	}
 
 	// * Convert to LocationResponse using mapper
-	return mapper.LocationToResponse(&location, langCode), nil
+	return domain.LocationToResponse(&location, langCode), nil
 }
 
 func (s *Service) GetLocationByCode(ctx context.Context, locationCode string, langCode string) (domain.LocationResponse, error) {
@@ -288,7 +287,7 @@ func (s *Service) GetLocationByCode(ctx context.Context, locationCode string, la
 	}
 
 	// * Convert to LocationResponse using mapper
-	return mapper.LocationToResponse(&location, langCode), nil
+	return domain.LocationToResponse(&location, langCode), nil
 }
 
 func (s *Service) CheckLocationExists(ctx context.Context, locationId string) (bool, error) {
@@ -322,7 +321,7 @@ func (s *Service) GetLocationStatistics(ctx context.Context) (domain.LocationSta
 	}
 
 	// Convert to LocationStatisticsResponse using mapper
-	return mapper.LocationStatisticsToResponse(&stats), nil
+	return domain.LocationStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*

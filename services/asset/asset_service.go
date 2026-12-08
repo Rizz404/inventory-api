@@ -11,7 +11,6 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/oklog/ulid/v2"
 )
 
@@ -242,7 +241,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 	}
 
 	// * Convert to AssetResponse using mapper
-	return mapper.AssetToResponse(&createdAsset, langCode), nil
+	return domain.AssetToResponse(&createdAsset, langCode), nil
 }
 
 func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCreateAssetsPayload, langCode string) (domain.BulkCreateAssetsResponse, error) {
@@ -360,7 +359,7 @@ func (s *Service) BulkCreateAssets(ctx context.Context, payload *domain.BulkCrea
 	}
 
 	response := domain.BulkCreateAssetsResponse{
-		Assets: mapper.AssetsToResponses(createdAssets, langCode),
+		Assets: domain.AssetsToResponses(createdAssets, langCode),
 	}
 
 	return response, nil
@@ -476,7 +475,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 	// * Send notifications for changes
 	go s.sendUpdateNotifications(context.Background(), &existingAsset, &updatedAsset, payload)
 
-	return mapper.AssetToResponse(&updatedAsset, langCode), nil
+	return domain.AssetToResponse(&updatedAsset, langCode), nil
 }
 
 func (s *Service) DeleteAsset(ctx context.Context, assetId string) error {
@@ -570,7 +569,7 @@ func (s *Service) GetAssetsPaginated(ctx context.Context, params domain.AssetPar
 		return nil, 0, err
 	}
 
-	return mapper.AssetsToResponses(assets, langCode), count, nil
+	return domain.AssetsToResponses(assets, langCode), count, nil
 }
 
 func (s *Service) GetAssetsCursor(ctx context.Context, params domain.AssetParams, langCode string) ([]domain.AssetResponse, error) {
@@ -579,7 +578,7 @@ func (s *Service) GetAssetsCursor(ctx context.Context, params domain.AssetParams
 		return nil, err
 	}
 
-	return mapper.AssetsToResponses(assets, langCode), nil
+	return domain.AssetsToResponses(assets, langCode), nil
 }
 
 func (s *Service) GetAssetById(ctx context.Context, assetId string, langCode string) (domain.AssetResponse, error) {
@@ -588,7 +587,7 @@ func (s *Service) GetAssetById(ctx context.Context, assetId string, langCode str
 		return domain.AssetResponse{}, err
 	}
 
-	return mapper.AssetToResponse(&asset, langCode), nil
+	return domain.AssetToResponse(&asset, langCode), nil
 }
 
 func (s *Service) GetAssetByAssetTag(ctx context.Context, assetTag string, langCode string) (domain.AssetResponse, error) {
@@ -597,7 +596,7 @@ func (s *Service) GetAssetByAssetTag(ctx context.Context, assetTag string, langC
 		return domain.AssetResponse{}, err
 	}
 
-	return mapper.AssetToResponse(&asset, langCode), nil
+	return domain.AssetToResponse(&asset, langCode), nil
 }
 
 func (s *Service) CheckAssetExists(ctx context.Context, assetId string) (bool, error) {
@@ -637,7 +636,7 @@ func (s *Service) GetAssetStatistics(ctx context.Context) (domain.AssetStatistic
 	if err != nil {
 		return domain.AssetStatisticsResponse{}, err
 	}
-	return mapper.AssetStatisticsToResponse(&stats), nil
+	return domain.AssetStatisticsToResponse(&stats), nil
 }
 
 // GenerateAssetTagSuggestion generates a suggested asset tag based on category code

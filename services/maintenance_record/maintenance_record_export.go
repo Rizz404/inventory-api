@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -35,7 +34,7 @@ func (s *Service) ExportMaintenanceRecordList(ctx context.Context, payload domai
 	}
 
 	// Convert to responses (includes translations)
-	recordResponses := mapper.MaintenanceRecordsToResponses(records, langCode)
+	recordResponses := domain.MaintenanceRecordsToResponses(records, langCode)
 
 	switch payload.Format {
 	case domain.ExportFormatPDF:

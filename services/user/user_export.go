@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
@@ -33,7 +32,7 @@ func (s *Service) ExportUserList(ctx context.Context, payload domain.ExportUserL
 	}
 
 	// Convert to responses
-	userResponses := mapper.UsersToListResponses(users)
+	userResponses := domain.UsersToListResponses(users)
 
 	switch payload.Format {
 	case domain.ExportFormatPDF:

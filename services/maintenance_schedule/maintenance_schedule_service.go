@@ -8,7 +8,6 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -161,7 +160,7 @@ func (s *Service) CreateMaintenanceSchedule(ctx context.Context, payload *domain
 	// Send notification asynchronously
 	go s.sendMaintenanceScheduledNotification(ctx, &created)
 
-	return mapper.MaintenanceScheduleToResponse(&created, mapper.DefaultLangCode), nil
+	return domain.MaintenanceScheduleToResponse(&created, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateMaintenanceSchedule(ctx context.Context, scheduleId string, payload *domain.UpdateMaintenanceSchedulePayload, langCode string) (domain.MaintenanceScheduleResponse, error) {
@@ -182,7 +181,7 @@ func (s *Service) UpdateMaintenanceSchedule(ctx context.Context, scheduleId stri
 		go s.autoTranslateUpdateMaintenanceScheduleAsync(scheduleId, payload.Translations, updated.Translations)
 	}
 
-	return mapper.MaintenanceScheduleToResponse(&updated, langCode), nil
+	return domain.MaintenanceScheduleToResponse(&updated, langCode), nil
 }
 
 func (s *Service) DeleteMaintenanceSchedule(ctx context.Context, scheduleId string) error {
@@ -277,7 +276,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 
 	// * Convert to responses
 	response := domain.BulkCreateMaintenanceSchedulesResponse{
-		MaintenanceSchedules: mapper.MaintenanceSchedulesToResponses(created, mapper.DefaultLangCode),
+		MaintenanceSchedules: domain.MaintenanceSchedulesToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -313,7 +312,7 @@ func (s *Service) GetMaintenanceSchedulesPaginated(ctx context.Context, params d
 		return nil, 0, err
 	}
 
-	schedulesResponses := mapper.MaintenanceSchedulesToResponses(schedules, langCode)
+	schedulesResponses := domain.MaintenanceSchedulesToResponses(schedules, langCode)
 
 	return schedulesResponses, count, nil
 }
@@ -324,7 +323,7 @@ func (s *Service) GetMaintenanceSchedulesCursor(ctx context.Context, params doma
 		return nil, err
 	}
 
-	schedulesResponses := mapper.MaintenanceSchedulesToResponses(schedules, langCode)
+	schedulesResponses := domain.MaintenanceSchedulesToResponses(schedules, langCode)
 
 	return schedulesResponses, nil
 }
@@ -334,7 +333,7 @@ func (s *Service) GetMaintenanceScheduleById(ctx context.Context, scheduleId str
 	if err != nil {
 		return domain.MaintenanceScheduleResponse{}, err
 	}
-	return mapper.MaintenanceScheduleToResponse(&schedule, langCode), nil
+	return domain.MaintenanceScheduleToResponse(&schedule, langCode), nil
 }
 
 func (s *Service) CheckMaintenanceScheduleExists(ctx context.Context, scheduleId string) (bool, error) {
@@ -350,7 +349,7 @@ func (s *Service) GetMaintenanceScheduleStatistics(ctx context.Context) (domain.
 	if err != nil {
 		return domain.MaintenanceScheduleStatisticsResponse{}, err
 	}
-	return mapper.MaintenanceScheduleStatisticsToResponse(&stats), nil
+	return domain.MaintenanceScheduleStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*
@@ -363,7 +362,7 @@ func (s *Service) sendMaintenanceScheduledNotification(ctx context.Context, sche
 	}
 
 	// Get asset information
-	asset, err := s.AssetService.GetAssetById(ctx, schedule.AssetID, mapper.DefaultLangCode)
+	asset, err := s.AssetService.GetAssetById(ctx, schedule.AssetID, domain.DefaultLangCode)
 	if err != nil {
 		log.Printf("Failed to get asset for maintenance scheduled notification: %v", err)
 		return

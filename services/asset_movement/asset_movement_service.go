@@ -7,7 +7,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 )
 
 // * Repository interface defines the contract for asset movement data operations
@@ -189,7 +188,7 @@ func (s *Service) CreateAssetMovement(ctx context.Context, payload *domain.Creat
 	}
 
 	// * Convert to AssetMovementResponse using mapper
-	return mapper.AssetMovementToResponse(&createdMovement, mapper.DefaultLangCode), nil
+	return domain.AssetMovementToResponse(&createdMovement, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateAssetMovement(ctx context.Context, movementId string, payload *domain.UpdateAssetMovementPayload, langCode string) (domain.AssetMovementResponse, error) {
@@ -230,7 +229,7 @@ func (s *Service) UpdateAssetMovement(ctx context.Context, movementId string, pa
 	}
 
 	// * Convert to AssetMovementResponse using mapper with requested lang code
-	return mapper.AssetMovementToResponse(&updatedMovement, langCode), nil
+	return domain.AssetMovementToResponse(&updatedMovement, langCode), nil
 }
 
 func (s *Service) DeleteAssetMovement(ctx context.Context, movementId string) error {
@@ -265,7 +264,7 @@ func (s *Service) BulkCreateAssetMovements(ctx context.Context, payload *domain.
 	// * Validate all assets exist and get their current state
 	assetMap := make(map[string]*domain.AssetResponse)
 	for assetID := range seenAssets {
-		asset, err := s.AssetService.GetAssetById(ctx, assetID, mapper.DefaultLangCode)
+		asset, err := s.AssetService.GetAssetById(ctx, assetID, domain.DefaultLangCode)
 		if err != nil {
 			return domain.BulkCreateAssetMovementsResponse{}, domain.ErrNotFound("asset")
 		}
@@ -351,7 +350,7 @@ func (s *Service) BulkCreateAssetMovements(ctx context.Context, payload *domain.
 
 	// * Convert to responses
 	response := domain.BulkCreateAssetMovementsResponse{
-		AssetMovements: mapper.AssetMovementsToResponses(created, mapper.DefaultLangCode),
+		AssetMovements: domain.AssetMovementsToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -391,7 +390,7 @@ func (s *Service) GetAssetMovementsPaginated(ctx context.Context, params domain.
 	}
 
 	// Convert AssetMovement to AssetMovementResponse using mapper (includes translations)
-	responses := mapper.AssetMovementsToResponses(listItems, langCode)
+	responses := domain.AssetMovementsToResponses(listItems, langCode)
 
 	return responses, count, nil
 }
@@ -403,7 +402,7 @@ func (s *Service) GetAssetMovementsCursor(ctx context.Context, params domain.Ass
 	}
 
 	// Convert AssetMovement to AssetMovementResponse using mapper (includes translations)
-	responses := mapper.AssetMovementsToResponses(listItems, langCode)
+	responses := domain.AssetMovementsToResponses(listItems, langCode)
 
 	return responses, nil
 }
@@ -415,7 +414,7 @@ func (s *Service) GetAssetMovementById(ctx context.Context, movementId string, l
 	}
 
 	// * Convert to AssetMovementResponse using mapper
-	return mapper.AssetMovementToResponse(&movement, langCode), nil
+	return domain.AssetMovementToResponse(&movement, langCode), nil
 }
 
 func (s *Service) GetAssetMovementsByAssetId(ctx context.Context, assetId string, params domain.AssetMovementParams, langCode string) ([]domain.AssetMovementResponse, error) {
@@ -432,7 +431,7 @@ func (s *Service) GetAssetMovementsByAssetId(ctx context.Context, assetId string
 	}
 
 	// * Convert to AssetMovementResponse using mapper (includes translations)
-	movementResponses := mapper.AssetMovementsToResponses(movements, langCode)
+	movementResponses := domain.AssetMovementsToResponses(movements, langCode)
 
 	return movementResponses, nil
 }
@@ -460,7 +459,7 @@ func (s *Service) GetAssetMovementStatistics(ctx context.Context) (domain.AssetM
 	}
 
 	// Convert to AssetMovementStatisticsResponse using mapper
-	return mapper.AssetMovementStatisticsToResponse(&stats), nil
+	return domain.AssetMovementStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*

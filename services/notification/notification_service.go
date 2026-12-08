@@ -6,7 +6,6 @@ import (
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/client/fcm"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 )
 
 // * Repository interface defines the contract for notification data operations
@@ -102,7 +101,7 @@ func (s *Service) CreateNotification(ctx context.Context, payload *domain.Create
 	go s.sendFCMNotification(context.Background(), &createdNotification)
 
 	// * Convert to NotificationResponse using mapper
-	return mapper.NotificationToResponse(&createdNotification, mapper.DefaultLangCode), nil
+	return domain.NotificationToResponse(&createdNotification, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateNotification(ctx context.Context, notificationId string, payload *domain.UpdateNotificationPayload, langCode string) (domain.NotificationResponse, error) {
@@ -118,7 +117,7 @@ func (s *Service) UpdateNotification(ctx context.Context, notificationId string,
 	}
 
 	// * Convert to NotificationResponse using mapper with requested lang code
-	return mapper.NotificationToResponse(&updatedNotification, langCode), nil
+	return domain.NotificationToResponse(&updatedNotification, langCode), nil
 }
 
 func (s *Service) DeleteNotification(ctx context.Context, notificationId string) error {
@@ -182,7 +181,7 @@ func (s *Service) BulkCreateNotifications(ctx context.Context, payload *domain.B
 
 	// * Convert to responses
 	response := domain.BulkCreateNotificationsResponse{
-		Notifications: mapper.NotificationsToResponses(created, mapper.DefaultLangCode),
+		Notifications: domain.NotificationsToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -230,7 +229,7 @@ func (s *Service) GetNotificationsPaginated(ctx context.Context, params domain.N
 	}
 
 	// Convert Notification to NotificationResponse using mapper (includes translations)
-	responses := mapper.NotificationsToResponses(notifications, langCode)
+	responses := domain.NotificationsToResponses(notifications, langCode)
 
 	return responses, count, nil
 }
@@ -242,7 +241,7 @@ func (s *Service) GetNotificationsCursor(ctx context.Context, params domain.Noti
 	}
 
 	// Convert Notification to NotificationResponse using mapper (includes translations)
-	responses := mapper.NotificationsToResponses(notifications, langCode)
+	responses := domain.NotificationsToResponses(notifications, langCode)
 
 	return responses, nil
 }
@@ -254,7 +253,7 @@ func (s *Service) GetNotificationById(ctx context.Context, notificationId string
 	}
 
 	// * Convert to NotificationResponse using mapper
-	return mapper.NotificationToResponse(&notification, langCode), nil
+	return domain.NotificationToResponse(&notification, langCode), nil
 }
 
 func (s *Service) CheckNotificationExists(ctx context.Context, notificationId string) (bool, error) {
@@ -280,7 +279,7 @@ func (s *Service) GetNotificationStatistics(ctx context.Context) (domain.Notific
 	}
 
 	// Convert to NotificationStatisticsResponse using mapper
-	return mapper.NotificationStatisticsToResponse(&stats), nil
+	return domain.NotificationStatisticsToResponse(&stats), nil
 }
 
 // *===========================HELPER METHODS===========================*

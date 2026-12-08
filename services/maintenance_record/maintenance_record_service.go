@@ -9,7 +9,6 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
-	"github.com/Rizz404/inventory-api/internal/postgresql/mapper"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -155,7 +154,7 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 	// Send notification for completed maintenance
 	s.sendMaintenanceCompletedNotification(ctx, &created)
 
-	return mapper.MaintenanceRecordToResponse(&created, mapper.DefaultLangCode), nil
+	return domain.MaintenanceRecordToResponse(&created, domain.DefaultLangCode), nil
 }
 
 func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, payload *domain.UpdateMaintenanceRecordPayload, langCode string) (domain.MaintenanceRecordResponse, error) {
@@ -197,7 +196,7 @@ func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, 
 		s.sendMaintenanceFailedNotification(ctx, &updated, failureReason)
 	}
 
-	return mapper.MaintenanceRecordToResponse(&updated, langCode), nil
+	return domain.MaintenanceRecordToResponse(&updated, langCode), nil
 }
 
 func (s *Service) DeleteMaintenanceRecord(ctx context.Context, recordId string) error {
@@ -292,7 +291,7 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 
 	// * Convert to responses
 	response := domain.BulkCreateMaintenanceRecordsResponse{
-		MaintenanceRecords: mapper.MaintenanceRecordsToResponses(created, mapper.DefaultLangCode),
+		MaintenanceRecords: domain.MaintenanceRecordsToResponses(created, domain.DefaultLangCode),
 	}
 	return response, nil
 }
@@ -328,7 +327,7 @@ func (s *Service) GetMaintenanceRecordsPaginated(ctx context.Context, params dom
 		return nil, 0, err
 	}
 
-	recordResponses := mapper.MaintenanceRecordsToResponses(records, langCode)
+	recordResponses := domain.MaintenanceRecordsToResponses(records, langCode)
 
 	return recordResponses, count, nil
 }
@@ -339,7 +338,7 @@ func (s *Service) GetMaintenanceRecordsCursor(ctx context.Context, params domain
 		return nil, err
 	}
 
-	recordResponses := mapper.MaintenanceRecordsToResponses(records, langCode)
+	recordResponses := domain.MaintenanceRecordsToResponses(records, langCode)
 
 	return recordResponses, nil
 }
@@ -349,7 +348,7 @@ func (s *Service) GetMaintenanceRecordById(ctx context.Context, recordId string,
 	if err != nil {
 		return domain.MaintenanceRecordResponse{}, err
 	}
-	return mapper.MaintenanceRecordToResponse(&record, langCode), nil
+	return domain.MaintenanceRecordToResponse(&record, langCode), nil
 }
 
 func (s *Service) CheckMaintenanceRecordExists(ctx context.Context, recordId string) (bool, error) {
@@ -365,7 +364,7 @@ func (s *Service) GetMaintenanceRecordStatistics(ctx context.Context) (domain.Ma
 	if err != nil {
 		return domain.MaintenanceRecordStatisticsResponse{}, err
 	}
-	return mapper.MaintenanceRecordStatisticsToResponse(&stats), nil
+	return domain.MaintenanceRecordStatisticsToResponse(&stats), nil
 }
 
 // sendMaintenanceCompletedNotification sends notification for completed maintenance
