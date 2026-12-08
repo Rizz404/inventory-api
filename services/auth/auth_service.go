@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/smtp"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
 
@@ -33,13 +32,19 @@ type resetCodeEntry struct {
 	ExpiresAt time.Time
 }
 
+// * EmailSender sends auth emails (implemented by internal/client/smtp)
+type EmailSender interface {
+	SendPasswordResetEmail(ctx context.Context, to, code, userName string) error
+	IsEnabled() bool
+}
+
 type Service struct {
 	Repo       Repository
-	SMTPClient *smtp.Client
+	SMTPClient EmailSender
 	resetCodes sync.Map // email -> resetCodeEntry
 }
 
-func NewService(r Repository, smtpClient *smtp.Client) *Service {
+func NewService(r Repository, smtpClient EmailSender) *Service {
 	return &Service{
 		Repo:       r,
 		SMTPClient: smtpClient,

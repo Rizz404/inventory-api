@@ -4,8 +4,6 @@ import (
 	"context"
 	"log"
 	"strings"
-
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 )
 
 // *===========================GENERIC INTERFACES===========================*
@@ -13,12 +11,17 @@ import (
 // Translatable interface for types that can be translated
 type Translatable interface {
 	GetLangCode() string
-	GetPrimaryText() string      // Main text to translate (e.g., CategoryName, LocationName, Title)
-	GetSecondaryText() *string   // Optional text (e.g., Description)
-	GetTertiaryText() *string    // Optional text (e.g., ResolutionNotes)
+	GetPrimaryText() string    // Main text to translate (e.g., CategoryName, LocationName, Title)
+	GetSecondaryText() *string // Optional text (e.g., Description)
+	GetTertiaryText() *string  // Optional text (e.g., ResolutionNotes)
 }
 
 // *===========================SUPPORTED LANGUAGES===========================*
+
+// * Translator is implemented by translation clients (e.g. internal/client/gtranslate)
+type Translator interface {
+	Translate(ctx context.Context, text, sourceLang, targetLang string) (string, error)
+}
 
 // Supported languages mapping: database lang code -> gtranslate lang code
 var supportedLangs = map[string]string{
@@ -68,8 +71,8 @@ type CategoryCreateTranslation struct {
 	Description  *string
 }
 
-func (t CategoryCreateTranslation) GetLangCode() string     { return t.LangCode }
-func (t CategoryCreateTranslation) GetPrimaryText() string  { return t.CategoryName }
+func (t CategoryCreateTranslation) GetLangCode() string       { return t.LangCode }
+func (t CategoryCreateTranslation) GetPrimaryText() string    { return t.CategoryName }
 func (t CategoryCreateTranslation) GetSecondaryText() *string { return t.Description }
 func (t CategoryCreateTranslation) GetTertiaryText() *string  { return nil }
 
@@ -92,8 +95,8 @@ type LocationCreateTranslation struct {
 	LocationName string
 }
 
-func (t LocationCreateTranslation) GetLangCode() string     { return t.LangCode }
-func (t LocationCreateTranslation) GetPrimaryText() string  { return t.LocationName }
+func (t LocationCreateTranslation) GetLangCode() string       { return t.LangCode }
+func (t LocationCreateTranslation) GetPrimaryText() string    { return t.LocationName }
 func (t LocationCreateTranslation) GetSecondaryText() *string { return nil }
 func (t LocationCreateTranslation) GetTertiaryText() *string  { return nil }
 
@@ -188,7 +191,7 @@ type MaintenanceRecordExistingTranslation struct {
 // *===========================GENERIC TRANSLATION FUNCTIONS===========================*
 
 // TranslateText translates a single text from source to target language
-func TranslateText(ctx context.Context, translator *gtranslate.Client, text, sourceLang, targetLang string) (string, error) {
+func TranslateText(ctx context.Context, translator Translator, text, sourceLang, targetLang string) (string, error) {
 	sourceNormalized := NormalizeToGTranslateLang(sourceLang)
 	targetNormalized := NormalizeToGTranslateLang(targetLang)
 	return translator.Translate(ctx, text, sourceNormalized, targetNormalized)
@@ -197,7 +200,7 @@ func TranslateText(ctx context.Context, translator *gtranslate.Client, text, sou
 // *===========================CATEGORY AUTO TRANSLATION===========================*
 
 // AutoTranslateCategoryCreate automatically translates missing category translations
-func AutoTranslateCategoryCreate(ctx context.Context, translator *gtranslate.Client, translations []CategoryCreateTranslation) ([]CategoryCreateTranslation, error) {
+func AutoTranslateCategoryCreate(ctx context.Context, translator Translator, translations []CategoryCreateTranslation) ([]CategoryCreateTranslation, error) {
 	if len(translations) >= 3 {
 		return translations, nil
 	}
@@ -251,7 +254,7 @@ func AutoTranslateCategoryCreate(ctx context.Context, translator *gtranslate.Cli
 }
 
 // AutoTranslateCategoryUpdate automatically translates missing category update translations
-func AutoTranslateCategoryUpdate(ctx context.Context, translator *gtranslate.Client, translations []CategoryUpdateTranslation, existingTranslations []CategoryExistingTranslation) ([]CategoryUpdateTranslation, error) {
+func AutoTranslateCategoryUpdate(ctx context.Context, translator Translator, translations []CategoryUpdateTranslation, existingTranslations []CategoryExistingTranslation) ([]CategoryUpdateTranslation, error) {
 	if len(translations) == 0 {
 		return translations, nil
 	}
@@ -358,7 +361,7 @@ func getLanguageCodes(translations []CategoryCreateTranslation) []string {
 // *===========================LOCATION AUTO TRANSLATION===========================*
 
 // AutoTranslateLocationCreate automatically translates missing location translations
-func AutoTranslateLocationCreate(ctx context.Context, translator *gtranslate.Client, translations []LocationCreateTranslation) ([]LocationCreateTranslation, error) {
+func AutoTranslateLocationCreate(ctx context.Context, translator Translator, translations []LocationCreateTranslation) ([]LocationCreateTranslation, error) {
 	if len(translations) >= 3 {
 		return translations, nil
 	}
@@ -405,7 +408,7 @@ func AutoTranslateLocationCreate(ctx context.Context, translator *gtranslate.Cli
 }
 
 // AutoTranslateLocationUpdate automatically translates missing location update translations
-func AutoTranslateLocationUpdate(ctx context.Context, translator *gtranslate.Client, translations []LocationUpdateTranslation, existingTranslations []LocationExistingTranslation) ([]LocationUpdateTranslation, error) {
+func AutoTranslateLocationUpdate(ctx context.Context, translator Translator, translations []LocationUpdateTranslation, existingTranslations []LocationExistingTranslation) ([]LocationUpdateTranslation, error) {
 	if len(translations) == 0 {
 		return translations, nil
 	}
@@ -430,7 +433,7 @@ func AutoTranslateLocationUpdate(ctx context.Context, translator *gtranslate.Cli
 			break
 		}
 
-		if (updated.LocationName != nil && *updated.LocationName != existing.LocationName) {
+		if updated.LocationName != nil && *updated.LocationName != existing.LocationName {
 			changedTranslation = &updated
 			changedLangCode = lang
 			break
@@ -483,7 +486,7 @@ func AutoTranslateLocationUpdate(ctx context.Context, translator *gtranslate.Cli
 // *===========================ISSUE REPORT AUTO TRANSLATION===========================*
 
 // AutoTranslateIssueReportCreate automatically translates missing issue report translations
-func AutoTranslateIssueReportCreate(ctx context.Context, translator *gtranslate.Client, translations []IssueReportCreateTranslation) ([]IssueReportCreateTranslation, error) {
+func AutoTranslateIssueReportCreate(ctx context.Context, translator Translator, translations []IssueReportCreateTranslation) ([]IssueReportCreateTranslation, error) {
 	if len(translations) >= 3 {
 		return translations, nil
 	}
@@ -552,7 +555,7 @@ func AutoTranslateIssueReportCreate(ctx context.Context, translator *gtranslate.
 }
 
 // AutoTranslateIssueReportUpdate automatically translates missing issue report update translations
-func AutoTranslateIssueReportUpdate(ctx context.Context, translator *gtranslate.Client, translations []IssueReportUpdateTranslation, existingTranslations []IssueReportExistingTranslation) ([]IssueReportUpdateTranslation, error) {
+func AutoTranslateIssueReportUpdate(ctx context.Context, translator Translator, translations []IssueReportUpdateTranslation, existingTranslations []IssueReportExistingTranslation) ([]IssueReportUpdateTranslation, error) {
 	if len(translations) == 0 {
 		return translations, nil
 	}
@@ -670,7 +673,7 @@ func AutoTranslateIssueReportUpdate(ctx context.Context, translator *gtranslate.
 // *===========================MAINTENANCE SCHEDULE AUTO TRANSLATION===========================*
 
 // AutoTranslateMaintenanceScheduleCreate automatically translates missing maintenance schedule translations
-func AutoTranslateMaintenanceScheduleCreate(ctx context.Context, translator *gtranslate.Client, translations []MaintenanceScheduleCreateTranslation) ([]MaintenanceScheduleCreateTranslation, error) {
+func AutoTranslateMaintenanceScheduleCreate(ctx context.Context, translator Translator, translations []MaintenanceScheduleCreateTranslation) ([]MaintenanceScheduleCreateTranslation, error) {
 	if len(translations) >= 3 {
 		return translations, nil
 	}
@@ -728,7 +731,7 @@ func AutoTranslateMaintenanceScheduleCreate(ctx context.Context, translator *gtr
 }
 
 // AutoTranslateMaintenanceScheduleUpdate automatically translates missing maintenance schedule update translations
-func AutoTranslateMaintenanceScheduleUpdate(ctx context.Context, translator *gtranslate.Client, translations []MaintenanceScheduleUpdateTranslation, existingTranslations []MaintenanceScheduleExistingTranslation) ([]MaintenanceScheduleUpdateTranslation, error) {
+func AutoTranslateMaintenanceScheduleUpdate(ctx context.Context, translator Translator, translations []MaintenanceScheduleUpdateTranslation, existingTranslations []MaintenanceScheduleExistingTranslation) ([]MaintenanceScheduleUpdateTranslation, error) {
 	if len(translations) == 0 {
 		return translations, nil
 	}
@@ -826,7 +829,7 @@ func AutoTranslateMaintenanceScheduleUpdate(ctx context.Context, translator *gtr
 // *===========================MAINTENANCE RECORD AUTO TRANSLATION===========================*
 
 // AutoTranslateMaintenanceRecordCreate automatically translates missing maintenance record translations
-func AutoTranslateMaintenanceRecordCreate(ctx context.Context, translator *gtranslate.Client, translations []MaintenanceRecordCreateTranslation) ([]MaintenanceRecordCreateTranslation, error) {
+func AutoTranslateMaintenanceRecordCreate(ctx context.Context, translator Translator, translations []MaintenanceRecordCreateTranslation) ([]MaintenanceRecordCreateTranslation, error) {
 	if len(translations) >= 3 {
 		return translations, nil
 	}
@@ -884,7 +887,7 @@ func AutoTranslateMaintenanceRecordCreate(ctx context.Context, translator *gtran
 }
 
 // AutoTranslateMaintenanceRecordUpdate automatically translates missing maintenance record update translations
-func AutoTranslateMaintenanceRecordUpdate(ctx context.Context, translator *gtranslate.Client, translations []MaintenanceRecordUpdateTranslation, existingTranslations []MaintenanceRecordExistingTranslation) ([]MaintenanceRecordUpdateTranslation, error) {
+func AutoTranslateMaintenanceRecordUpdate(ctx context.Context, translator Translator, translations []MaintenanceRecordUpdateTranslation, existingTranslations []MaintenanceRecordExistingTranslation) ([]MaintenanceRecordUpdateTranslation, error) {
 	if len(translations) == 0 {
 		return translations, nil
 	}

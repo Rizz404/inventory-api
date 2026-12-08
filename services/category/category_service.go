@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
 	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
@@ -66,18 +64,23 @@ type UserRepository interface {
 	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
+// * FileStorage uploads category images (implemented by internal/client/cloudinary)
+type FileStorage interface {
+	UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error)
+}
+
 type Service struct {
 	Repo                Repository
 	NotificationService NotificationService
 	UserRepo            UserRepository
-	CloudinaryClient    *cloudinary.Client
-	Translator          *gtranslate.Client
+	CloudinaryClient    FileStorage
+	Translator          utils.Translator
 }
 
 // * Ensure Service implements CategoryService interface
 var _ CategoryService = (*Service)(nil)
 
-func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, cloudinaryClient *cloudinary.Client, translator *gtranslate.Client) CategoryService {
+func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, cloudinaryClient FileStorage, translator utils.Translator) CategoryService {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,
@@ -112,7 +115,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 		if s.CloudinaryClient != nil {
 			// Generate temporary category ID for image naming
 			tempCategoryID := "temp-" + ulid.Make().String()
-			uploadConfig := cloudinary.GetCategoryImageUploadConfig()
+			uploadConfig := domain.GetCategoryImageUploadConfig()
 			publicID := "category-" + tempCategoryID + "-image"
 			uploadConfig.PublicID = &publicID
 
@@ -282,7 +285,7 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 	if imageFile != nil {
 		// Upload file to Cloudinary if client is available
 		if s.CloudinaryClient != nil {
-			uploadConfig := cloudinary.GetCategoryImageUploadConfig()
+			uploadConfig := domain.GetCategoryImageUploadConfig()
 			publicID := "category-" + categoryId + "-image"
 			uploadConfig.PublicID = &publicID
 			uploadConfig.Overwrite = true // Overwrite existing image

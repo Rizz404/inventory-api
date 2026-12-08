@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
 	"github.com/Rizz404/inventory-api/internal/utils"
 )
@@ -67,13 +66,13 @@ type Service struct {
 	Repo                Repository
 	NotificationService NotificationService
 	UserRepo            UserRepository
-	Translator          *gtranslate.Client
+	Translator          utils.Translator
 }
 
 // * Ensure Service implements LocationService interface
 var _ LocationService = (*Service)(nil)
 
-func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, translator *gtranslate.Client) LocationService {
+func NewService(r Repository, notificationService NotificationService, userRepo UserRepository, translator utils.Translator) LocationService {
 	return &Service{
 		Repo:                r,
 		NotificationService: notificationService,

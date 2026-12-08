@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
 	"github.com/oklog/ulid/v2"
 )
@@ -106,9 +105,19 @@ type UserRepository interface {
 	GetUsersPaginated(ctx context.Context, params domain.UserParams) ([]domain.User, error)
 }
 
+// * FileStorage uploads and deletes asset files (implemented by internal/client/cloudinary)
+type FileStorage interface {
+	UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error)
+	UploadMultipleFiles(ctx context.Context, files []*multipart.FileHeader, baseConfig domain.UploadConfig) (*domain.MultiUploadResult, error)
+	UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*multipart.FileHeader, publicIDs []string, baseConfig domain.UploadConfig) (*domain.MultiUploadResult, error)
+	DeleteFile(ctx context.Context, publicID string) error
+	DeleteMultipleFiles(ctx context.Context, publicIDs []string) (int, []string, error)
+	ExtractPublicID(url string) string
+}
+
 type Service struct {
 	Repo                Repository
-	CloudinaryClient    *cloudinary.Client
+	CloudinaryClient    FileStorage
 	NotificationService NotificationService
 	CategoryService     CategoryService
 	UserRepo            UserRepository
@@ -117,7 +126,7 @@ type Service struct {
 // * Ensure Service implements AssetService interface
 var _ AssetService = (*Service)(nil)
 
-func NewService(r Repository, cloudinaryClient *cloudinary.Client, notificationService NotificationService, categoryService CategoryService, userRepo UserRepository) AssetService {
+func NewService(r Repository, cloudinaryClient FileStorage, notificationService NotificationService, categoryService CategoryService, userRepo UserRepository) AssetService {
 	return &Service{
 		Repo:                r,
 		CloudinaryClient:    cloudinaryClient,
@@ -162,7 +171,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 		if s.CloudinaryClient != nil {
 			// Generate ULID for unique filename
 			ulidStr := ulid.Make().String()
-			uploadConfig := cloudinary.GetDataMatrixImageUploadConfig()
+			uploadConfig := domain.GetDataMatrixImageUploadConfig()
 			// Naming pattern: {assetTag}_{ulid}
 			publicID := fmt.Sprintf("%s_%s", payload.AssetTag, ulidStr)
 			uploadConfig.PublicID = &publicID
@@ -426,7 +435,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 		if s.CloudinaryClient != nil {
 			// Generate ULID for unique filename
 			ulidStr := ulid.Make().String()
-			uploadConfig := cloudinary.GetDataMatrixImageUploadConfig()
+			uploadConfig := domain.GetDataMatrixImageUploadConfig()
 			// Use asset tag from existing asset or payload
 			assetTag := existingAsset.AssetTag
 			if payload.AssetTag != nil {
@@ -487,7 +496,7 @@ func (s *Service) DeleteAsset(ctx context.Context, assetId string) error {
 
 	// * Delete data matrix image from Cloudinary if exists
 	if asset.DataMatrixImageUrl != "" && s.CloudinaryClient != nil {
-		publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
+		publicID := s.CloudinaryClient.ExtractPublicID(asset.DataMatrixImageUrl)
 		if publicID != "" {
 			if err := s.CloudinaryClient.DeleteFile(ctx, publicID); err != nil {
 				log.Printf("Warning: Failed to delete data matrix image from Cloudinary for asset %s: %v", assetId, err)
@@ -520,7 +529,7 @@ func (s *Service) BulkDeleteAssets(ctx context.Context, payload *domain.BulkDele
 				continue
 			}
 			if asset.DataMatrixImageUrl != "" {
-				publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
+				publicID := s.CloudinaryClient.ExtractPublicID(asset.DataMatrixImageUrl)
 				if publicID != "" {
 					publicIDsToDelete = append(publicIDsToDelete, publicID)
 				}
@@ -762,7 +771,7 @@ func (s *Service) UploadBulkDataMatrixImages(ctx context.Context, assetTags []st
 	}
 
 	// Get bulk upload config for data matrix images
-	baseConfig := cloudinary.GetBulkDataMatrixImageUploadConfig()
+	baseConfig := domain.GetBulkDataMatrixImageUploadConfig()
 
 	log.Printf("Starting bulk upload of %d files to Cloudinary", len(files))
 
@@ -847,7 +856,7 @@ func (s *Service) DeleteBulkDataMatrixImages(ctx context.Context, payload *domai
 		}
 
 		// Extract public ID from Cloudinary URL
-		publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
+		publicID := s.CloudinaryClient.ExtractPublicID(asset.DataMatrixImageUrl)
 		if publicID == "" {
 			failedTags = append(failedTags, tag)
 			log.Printf("Failed to extract public ID from URL for tag %s", tag)
@@ -897,7 +906,7 @@ func (s *Service) uploadAndAttachAssetImages(ctx context.Context, assetID string
 	}
 
 	// Get upload config for asset images
-	uploadConfig := cloudinary.GetAssetImageUploadConfig()
+	uploadConfig := domain.GetAssetImageUploadConfig()
 
 	log.Printf("Starting upload of %d asset images to Cloudinary", len(imageFiles))
 
@@ -981,7 +990,7 @@ func (s *Service) UploadTemplateImages(ctx context.Context, files []*multipart.F
 	}
 
 	// Get upload config for template images (same folder as regular asset images)
-	uploadConfig := cloudinary.GetAssetImageUploadConfig()
+	uploadConfig := domain.GetAssetImageUploadConfig()
 	// No need to override folder, use default sigma-asset/assets
 
 	log.Printf("Starting upload of %d template images to Cloudinary", len(files))
@@ -1049,7 +1058,7 @@ func (s *Service) attachImageUrlsToAsset(ctx context.Context, assetID string, im
 
 	for i, imageUrl := range imageUrls {
 		// Extract public_id from Cloudinary URL for lookup
-		publicID := cloudinary.ExtractPublicIDFromURL(imageUrl)
+		publicID := s.CloudinaryClient.ExtractPublicID(imageUrl)
 		if publicID == "" {
 			log.Printf("Failed to extract public_id from URL: %s", imageUrl)
 			continue
@@ -1136,7 +1145,7 @@ func (s *Service) UploadBulkAssetImages(ctx context.Context, assetIds []string, 
 	}
 
 	// Get upload config
-	uploadConfig := cloudinary.GetAssetImageUploadConfig()
+	uploadConfig := domain.GetAssetImageUploadConfig()
 
 	// Upload all files to Cloudinary
 	uploadResult, err := s.CloudinaryClient.UploadMultipleFiles(ctx, files, uploadConfig)

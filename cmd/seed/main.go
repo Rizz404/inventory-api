@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Rizz404/inventory-api/config"
 	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
 	"github.com/Rizz404/inventory-api/internal/postgresql"
 	"github.com/Rizz404/inventory-api/seeders"
@@ -208,11 +209,11 @@ func initServices(db *gorm.DB) *Services {
 	maintenanceRecordRepository := postgresql.NewMaintenanceRecordRepository(db)
 
 	// Initialize services
-	userService := user.NewService(userRepository, cloudinaryClient)
-	notificationService := notification.NewService(notificationRepository, userRepository, nil)                            // nil for FCM client in seeder
-	categoryService := category.NewService(categoryRepository, notificationService, userRepository, cloudinaryClient, nil) // nil for translator in seeder
+	userService := user.NewService(userRepository, config.Optional[user.FileStorage](cloudinaryClient))
+	notificationService := notification.NewService(notificationRepository, userRepository, nil)                                                                   // nil for FCM client in seeder
+	categoryService := category.NewService(categoryRepository, notificationService, userRepository, config.Optional[category.FileStorage](cloudinaryClient), nil) // nil for translator in seeder
 	locationService := location.NewService(locationRepository, notificationService, userRepository, nil)
-	assetService := asset.NewService(assetRepository, cloudinaryClient, notificationService, categoryService, userRepository)
+	assetService := asset.NewService(assetRepository, config.Optional[asset.FileStorage](cloudinaryClient), notificationService, categoryService, userRepository)
 	assetMovementService := asset_movement.NewService(assetMovementRepository, assetService, locationService, userService, notificationService)
 	issueReportService := issue_report.NewService(issueReportRepository, notificationService, assetService, userRepository, nil)
 	maintenanceScheduleService := maintenance_schedule.NewService(maintenanceScheduleRepository, assetService, userService, notificationService, nil)

@@ -39,9 +39,14 @@ import (
 
 	"github.com/Rizz404/inventory-api/config"
 	_ "github.com/Rizz404/inventory-api/docs"
+	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
+	"github.com/Rizz404/inventory-api/internal/client/fcm"
+	"github.com/Rizz404/inventory-api/internal/client/gtranslate"
+	"github.com/Rizz404/inventory-api/internal/client/smtp"
 	"github.com/Rizz404/inventory-api/internal/postgresql"
 	"github.com/Rizz404/inventory-api/internal/rest"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
+	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/services/asset"
 	assetMovement "github.com/Rizz404/inventory-api/services/asset_movement"
 	"github.com/Rizz404/inventory-api/services/auth"
@@ -105,12 +110,12 @@ func main() {
 	maintenanceRecordRepository := postgresql.NewMaintenanceRecordRepository(db)
 
 	// *===================================SERVICE===================================*
-	authService := auth.NewService(userRepository, clients.SMTP)
-	userService := user.NewService(userRepository, clients.Cloudinary)
-	notificationService := notification.NewService(notificationRepository, userRepository, clients.FCM)
-	categoryService := category.NewService(categoryRepository, notificationService, userRepository, clients.Cloudinary, clients.Translator)
+	authService := auth.NewService(userRepository, config.Optional[auth.EmailSender](clients.SMTP))
+	userService := user.NewService(userRepository, config.Optional[user.FileStorage](clients.Cloudinary))
+	notificationService := notification.NewService(notificationRepository, userRepository, config.Optional[notification.PushSender](clients.FCM))
+	categoryService := category.NewService(categoryRepository, notificationService, userRepository, config.Optional[category.FileStorage](clients.Cloudinary), clients.Translator)
 	locationService := location.NewService(locationRepository, notificationService, userRepository, clients.Translator)
-	assetService := asset.NewService(assetRepository, clients.Cloudinary, notificationService, categoryService, userRepository)
+	assetService := asset.NewService(assetRepository, config.Optional[asset.FileStorage](clients.Cloudinary), notificationService, categoryService, userRepository)
 	scanLogService := scanLog.NewService(scanLogRepository)
 	issueReportService := issueReport.NewService(issueReportRepository, notificationService, assetService, userRepository, clients.Translator)
 	assetMovementService := assetMovement.NewService(assetMovementRepository, assetService, locationService, userService, notificationService)
@@ -250,3 +255,13 @@ func main() {
 		log.Fatalf("server error: %v", err)
 	}
 }
+
+// * Compile-time checks: concrete clients satisfy the services' consumer-side interfaces
+var (
+	_ asset.FileStorage       = (*cloudinary.Client)(nil)
+	_ category.FileStorage    = (*cloudinary.Client)(nil)
+	_ user.FileStorage        = (*cloudinary.Client)(nil)
+	_ auth.EmailSender        = (*smtp.Client)(nil)
+	_ notification.PushSender = (*fcm.Client)(nil)
+	_ utils.Translator        = (*gtranslate.Client)(nil)
+)

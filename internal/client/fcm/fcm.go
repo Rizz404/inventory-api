@@ -6,21 +6,12 @@ import (
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
+	"github.com/Rizz404/inventory-api/domain"
 	"google.golang.org/api/option"
 )
 
 type Client struct {
 	client *messaging.Client
-}
-
-type PushNotification struct {
-	Token    string            `json:"token"`
-	Tokens   []string          `json:"tokens,omitempty"`
-	Title    string            `json:"title"`
-	Body     string            `json:"body"`
-	Priority string            `json:"priority,omitempty"` // "high" or "normal"
-	Data     map[string]string `json:"data,omitempty"`
-	ImageURL string            `json:"image_url,omitempty"`
 }
 
 type BatchPushNotification struct {
@@ -57,7 +48,7 @@ func NewClientWithConfig(ctx context.Context, config *firebase.Config, credentia
 }
 
 // * SendToToken sends notification to a single device token
-func (c *Client) SendToToken(ctx context.Context, notification *PushNotification) (string, error) {
+func (c *Client) SendToToken(ctx context.Context, notification *domain.PushNotification) (string, error) {
 	// Determine Android priority based on notification priority
 	androidPriority := "normal"
 	if notification.Priority == "high" {

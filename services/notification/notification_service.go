@@ -5,7 +5,6 @@ import (
 	"log"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/fcm"
 )
 
 // * Repository interface defines the contract for notification data operations
@@ -51,16 +50,21 @@ type NotificationService interface {
 	GetNotificationStatistics(ctx context.Context) (domain.NotificationStatisticsResponse, error)
 }
 
+// * PushSender delivers push notifications (implemented by internal/client/fcm)
+type PushSender interface {
+	SendToToken(ctx context.Context, notification *domain.PushNotification) (string, error)
+}
+
 type Service struct {
 	Repo      Repository
 	UserRepo  UserRepository
-	FCMClient *fcm.Client
+	FCMClient PushSender
 }
 
 // * Ensure Service implements NotificationService interface
 var _ NotificationService = (*Service)(nil)
 
-func NewService(r Repository, userRepo UserRepository, fcmClient *fcm.Client) NotificationService {
+func NewService(r Repository, userRepo UserRepository, fcmClient PushSender) NotificationService {
 	return &Service{
 		Repo:      r,
 		UserRepo:  userRepo,
@@ -325,7 +329,7 @@ func (s *Service) sendFCMNotification(ctx context.Context, notification *domain.
 	}
 
 	// * Prepare FCM notification data
-	fcmNotification := &fcm.PushNotification{
+	fcmNotification := &domain.PushNotification{
 		Token:    *user.FCMToken,
 		Title:    title,
 		Body:     message,

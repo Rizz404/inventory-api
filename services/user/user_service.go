@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Rizz404/inventory-api/domain"
-	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
 	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/oklog/ulid/v2"
 )
@@ -68,15 +67,21 @@ type UserService interface {
 	ExportUserList(ctx context.Context, payload domain.ExportUserListPayload, params domain.UserParams, langCode string) ([]byte, string, error)
 }
 
+// * FileStorage uploads and deletes avatars (implemented by internal/client/cloudinary)
+type FileStorage interface {
+	UploadSingleFile(ctx context.Context, file *multipart.FileHeader, config domain.UploadConfig) (*domain.UploadResult, error)
+	DeleteFile(ctx context.Context, publicID string) error
+}
+
 type Service struct {
 	Repo             Repository
-	CloudinaryClient *cloudinary.Client
+	CloudinaryClient FileStorage
 }
 
 // * Ensure Service implements UserService interface
 var _ UserService = (*Service)(nil)
 
-func NewService(r Repository, cloudinaryClient *cloudinary.Client) UserService {
+func NewService(r Repository, cloudinaryClient FileStorage) UserService {
 	return &Service{
 		Repo:             r,
 		CloudinaryClient: cloudinaryClient,
@@ -116,7 +121,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 		if s.CloudinaryClient != nil {
 			// Generate temporary user ID for avatar naming
 			tempUserID := "temp-" + ulid.Make().String()
-			uploadConfig := cloudinary.GetAvatarUploadConfig()
+			uploadConfig := domain.GetAvatarUploadConfig()
 			publicID := "user-" + tempUserID + "-avatar"
 			uploadConfig.PublicID = &publicID
 
@@ -163,7 +168,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 	// * Update avatar public ID with actual user ID if file was uploaded
 	if avatarFile != nil && s.CloudinaryClient != nil && avatarURL != nil {
 		// Re-upload with correct public ID
-		uploadConfig := cloudinary.GetAvatarUploadConfig()
+		uploadConfig := domain.GetAvatarUploadConfig()
 		finalPublicID := "user-" + createdUser.ID + "-avatar"
 		uploadConfig.PublicID = &finalPublicID
 
@@ -295,7 +300,7 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 	if avatarFile != nil {
 		// Upload new avatar file
 		if s.CloudinaryClient != nil {
-			uploadConfig := cloudinary.GetAvatarUploadConfig()
+			uploadConfig := domain.GetAvatarUploadConfig()
 			publicID := "user-" + userId + "-avatar"
 			uploadConfig.PublicID = &publicID
 
