@@ -1,113 +1,131 @@
-services:
-  # Service baru: Caddy (Satpam Depan)
-  caddy:
-    image: caddy:2-alpine
-    container_name: caddy-server
-    restart: always
-    ports:
-      - "80:80" # HTTP
-      - "443:443" # HTTPS
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile # Config kita tadi
-      - caddy_data:/data # Simpan sertifikat SSL biar gak request ulang terus
-      - caddy_config:/config
-    depends_on:
-      - app
-    networks:
-      - app-network
-  app:
-    container_name: sigma-track-backend
-    image: rizz404/inventory-api:latest
-    depends_on:
-      - db
-    env_file:
-      - .env # Kita akan load variable rahasia dari file .env di server nanti
-    environment:
-      # Kita override DSN disini agar connect ke container 'db'
-      # Format: postgres://user:pass@service_name:port/dbname
-      - DSN=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
-      - GOOSE_DBSTRING=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
-      - ADDR=:5000
-      # SMTP Config (dari .env)
-      - ENABLE_SMTP=${ENABLE_SMTP}
-      - SMTP_HOST=${SMTP_HOST}
-      - SMTP_PORT=${SMTP_PORT}
-      - SMTP_USERNAME=${SMTP_USERNAME}
-      - SMTP_PASSWORD=${SMTP_PASSWORD}
-      - SMTP_FROM_EMAIL=${SMTP_FROM_EMAIL}
-      - SMTP_FROM_NAME=${SMTP_FROM_NAME}
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/livez"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    networks:
-      - app-network
+x-app-runtime: &app-runtime
+  image: "${APP_IMAGE:?APP_IMAGE is required}"
 
+  security_opt:
+    - no-new-privileges:true
+
+  cap_drop:
+    - ALL
+
+  mem_limit: 256m
+  cpus: 1.0
+  stop_grace_period: 30s
+
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-database-url: &database-url "postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:?POSTGRES_DB is required}?sslmode=disable"
+
+services:
   db:
-    image: postgres:17-alpine
-    container_name: sigma-track-db
+    image: docker.io/library/postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    restart: unless-stopped
+
     environment:
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DB=${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=50
+
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - app-network
-    restart: always
-    # Optimasi RAM biar kuat di t3.micro (Free Tier)
-    command: postgres -c 'shared_buffers=128MB' -c 'max_connections=50'
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    <<: *app-runtime
+    restart: unless-stopped
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    env_file:
+      - "${APP_ENV_FILE:-.env}"
+
+    environment:
+      DSN: *database-url
+      GOOSE_DBSTRING: *database-url
+      ADDR: ":5000"
+
+    ports:
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-5000}:5000"
 
   migrate:
-    image: rizz404/inventory-api:latest
-    container_name: migration-job
+    <<: *app-runtime
+    restart: "no"
 
-    # Service ini TIDAK AKAN JALAN kecuali dipanggil manual
-    profiles: ["tools"]
+    profiles:
+      - tools
 
-    # Perintah: goose up
-    command: goose -dir db/migrations up
+    command:
+      - goose
+      - -dir
+      - /app/db/migrations
+      - up
 
     depends_on:
-      - db
-    env_file:
-      - .env
+      db:
+        condition: service_healthy
+
     environment:
-      - GOOSE_DRIVER=postgres
-      - GOOSE_DBSTRING=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
-    networks:
-      - app-network
-    restart: "no"
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: *database-url
+
+    healthcheck:
+      disable: true
 
   seed:
-    image: rizz404/inventory-api:latest # Pakai image yang sama
-    container_name: execution-seeder
-
-    # MAGIC: Service ini cuma jalan kalau dipanggil manual
-    profiles: ["tools"]
-
-    # Perintah: Jalankan binary seeder
-    command: ./seeder -type=all -count=10
-
-    # Konek ke DB & Baca Config
-    depends_on:
-      - db
-    env_file:
-      - .env
-    environment:
-      - DSN=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
-    networks:
-      - app-network
+    <<: *app-runtime
     restart: "no"
+
+    profiles:
+      - seed
+
+    command:
+      - /app/seeder
+      - -type=all
+      - -count=10
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    env_file:
+      - "${APP_ENV_FILE:-.env}"
+
+    environment:
+      DSN: *database-url
+
+    healthcheck:
+      disable: true
 
 volumes:
   postgres_data:
-  caddy_data: # Volume baru buat simpan SSL
-  caddy_config: # Volume baru buat config
-
-networks:
-  app-network:
-    driver: bridge
