@@ -28,10 +28,10 @@ type Asset struct {
 	AssignedTo         *SQLULID              `gorm:"type:varchar(26)"`
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
-	Category           Category      `gorm:"foreignKey:CategoryID"`
-	Location           *Location     `gorm:"foreignKey:LocationID"`
-	User               *User         `gorm:"foreignKey:AssignedTo"`
-	AssetImages        []AssetImage  `gorm:"foreignKey:AssetID"`
+	Category           Category     `gorm:"foreignKey:CategoryID"`
+	Location           *Location    `gorm:"foreignKey:LocationID"`
+	User               *User        `gorm:"foreignKey:AssignedTo"`
+	AssetImages        []AssetImage `gorm:"foreignKey:AssetID"`
 }
 
 func (Asset) TableName() string {

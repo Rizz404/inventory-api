@@ -79,12 +79,12 @@ type AssetImage struct {
 }
 
 type AssetImageResponse struct {
-	ID           string         `json:"id"`
-	ImageURL     string         `json:"imageUrl"`
-	DisplayOrder int            `json:"displayOrder"`
-	IsPrimary    bool           `json:"isPrimary"`
-	CreatedAt    time.Time      `json:"createdAt"`
-	UpdatedAt    time.Time      `json:"updatedAt"`
+	ID           string    `json:"id"`
+	ImageURL     string    `json:"imageUrl"`
+	DisplayOrder int       `json:"displayOrder"`
+	IsPrimary    bool      `json:"isPrimary"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 // --- Structs ---
@@ -110,10 +110,10 @@ type Asset struct {
 	UpdatedAt          time.Time      `json:"updatedAt"`
 	// * Populated
 	// Todo: Masih pake translation populated, nanti benerin diakhir
-	Category *Category     `json:"category"`
-	Location *Location     `json:"location"`
-	User     *User         `json:"user"`
-	Images   []AssetImage  `json:"images,omitempty"`
+	Category *Category    `json:"category"`
+	Location *Location    `json:"location"`
+	User     *User        `json:"user"`
+	Images   []AssetImage `json:"images,omitempty"`
 }
 
 type AssetResponse struct {
@@ -136,10 +136,10 @@ type AssetResponse struct {
 	CreatedAt          time.Time         `json:"createdAt"`
 	UpdatedAt          time.Time         `json:"updatedAt"`
 	// ???
-	Category   *CategoryResponse     `json:"category"`
-	Location   *LocationResponse     `json:"location"`
-	AssignedTo *UserResponse         `json:"assignedTo"`
-	Images     []AssetImageResponse  `json:"images,omitempty"`
+	Category   *CategoryResponse    `json:"category"`
+	Location   *LocationResponse    `json:"location"`
+	AssignedTo *UserResponse        `json:"assignedTo"`
+	Images     []AssetImageResponse `json:"images,omitempty"`
 }
 
 type AssetListResponse struct {
@@ -162,10 +162,10 @@ type AssetListResponse struct {
 	CreatedAt          time.Time         `json:"createdAt"`
 	UpdatedAt          time.Time         `json:"updatedAt"`
 	// * Populated
-	Category   *CategoryResponse     `json:"category"`
-	Location   *LocationResponse     `json:"location"`
-	AssignedTo *UserResponse         `json:"assignedTo"`
-	Images     []AssetImageResponse  `json:"images,omitempty"`
+	Category   *CategoryResponse    `json:"category"`
+	Location   *LocationResponse    `json:"location"`
+	AssignedTo *UserResponse        `json:"assignedTo"`
+	Images     []AssetImageResponse `json:"images,omitempty"`
 }
 
 type BulkDeleteAssets struct {
@@ -272,14 +272,14 @@ type GenerateAssetTagResponse struct {
 }
 
 type GenerateBulkAssetTagsResponse struct {
-	CategoryCode  string   `json:"categoryCode"`
-	LastAssetTag  string   `json:"lastAssetTag"`
-	StartTag      string   `json:"startTag"`
-	EndTag        string   `json:"endTag"`
-	Tags          []string `json:"tags"`
-	Quantity      int      `json:"quantity"`
-	StartIncrement int     `json:"startIncrement"`
-	EndIncrement   int     `json:"endIncrement"`
+	CategoryCode   string   `json:"categoryCode"`
+	LastAssetTag   string   `json:"lastAssetTag"`
+	StartTag       string   `json:"startTag"`
+	EndTag         string   `json:"endTag"`
+	Tags           []string `json:"tags"`
+	Quantity       int      `json:"quantity"`
+	StartIncrement int      `json:"startIncrement"`
+	EndIncrement   int      `json:"endIncrement"`
 }
 
 type UploadBulkDataMatrixResponse struct {
