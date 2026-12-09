@@ -67,4 +67,5 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD curl -fsS http://127.0.0.1:5000/livez || exit 1
 
-CMD ["/app/main"]
+# Platform CD only restarts this service, so pending goose migrations must run on start.
+CMD ["sh", "-ec", "goose -dir /app/db/migrations postgres \"$DSN\" up && exec /app/main"]
