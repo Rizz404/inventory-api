@@ -1,41 +1,70 @@
-# Stage 1: Build the application
-FROM golang:1.25-alpine AS builder
-
-RUN go install github.com/pressly/goose/v3/cmd/goose@latest
+# ---- Build stage ----
+FROM docker.io/library/golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59 AS build
 
 WORKDIR /app
 
+ENV GOTOOLCHAIN=local
+
 COPY go.mod go.sum ./
-RUN go mod download
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+  go mod download && go mod verify
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -tags netgo -ldflags '-s -w' -o /app/main ./app/main.go
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  CGO_ENABLED=0 GOOS=linux go build -trimpath -tags netgo -ldflags="-s -w" -o /out/main ./app/main.go
 
-# Buat seednya
-RUN CGO_ENABLED=0 GOOS=linux go build -tags netgo -ldflags '-s -w' -o /app/seeder ./cmd/seed/main.go
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  CGO_ENABLED=0 GOOS=linux go build -trimpath -tags netgo -ldflags="-s -w" -o /out/seeder ./cmd/seed/main.go
 
-# Stage 2: Create the final, small image
-FROM alpine:latest
-# Install ca-certificates & tzdata (PENTING untuk API calls & Timezone Indonesia)
-# Install curl untuk healthcheck
-RUN apk --no-cache add ca-certificates tzdata curl
-WORKDIR /root/
+# ---- Runtime stage ----
+FROM docker.io/library/alpine:3.24@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b AS runtime
 
-# Set timezone ke WIB (Jakarta)
-ENV TZ=Asia/Jakarta
+WORKDIR /app
 
-# 2. Copy Binary Goose dari builder ke final image
-COPY --from=builder /go/bin/goose /usr/local/bin/goose
+RUN apk upgrade --no-cache \
+  && apk add --no-cache ca-certificates tzdata curl \
+  && addgroup -S app \
+  && adduser -S -D -h /home/app -G app app \
+  && mkdir -p /home/app \
+  && chown app:app /home/app
 
-# 3. Copy Folder Migrasi kamu ke dalam image
-COPY --from=builder /app/db/migrations ./db/migrations
+COPY --from=build /out/goose /usr/local/bin/goose
+COPY --from=build /out/main /app/main
+COPY --from=build /out/seeder /app/seeder
+COPY --from=build /app/db/migrations /app/db/migrations
+COPY --from=build /app/assets /app/assets
 
-COPY --from=builder /app/main .
-# Buat seeder
-COPY --from=builder /app/seeder .
-COPY --from=builder /app/assets ./assets
+RUN chmod 0555 /app/main /app/seeder /usr/local/bin/goose \
+  && chmod -R a+rX,go-w /app/db/migrations /app/assets
+
+ENV TZ=Asia/Jakarta \
+  HOME=/home/app \
+  ADDR=:5000
+
+USER app:app
+
+RUN test "$(id -u)" != "0" \
+  && test "$(id -g)" != "0" \
+  && test -x /app/main \
+  && test -x /app/seeder \
+  && test -x /usr/local/bin/goose \
+  && test ! -w /app/main \
+  && test ! -w /app/seeder \
+  && test -r /app/db/migrations \
+  && test -r /app/assets \
+  && test -w "$HOME"
 
 EXPOSE 5000
 
-CMD ["./main"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:5000/livez || exit 1
+
+CMD ["/app/main"]
