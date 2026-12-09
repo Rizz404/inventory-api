@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 RUN --mount=type=cache,target=/go/pkg/mod \
   --mount=type=cache,target=/root/.cache/go-build \
-  GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
+  GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
 
 COPY . .
 
