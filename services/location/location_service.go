@@ -419,7 +419,7 @@ func (s *Service) autoTranslateCreateLocationAsync(locationID string, userTransl
 		return // All languages provided, no need to translate
 	}
 
-	ctx, cancel :=  context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	// Convert domain types to utils types

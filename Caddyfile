@@ -1,4 +1,0 @@
-# Kirim request ke container 'app' port 5000
-sigma-track.duckdns.org, sigma-track.mooo.com {
-    reverse_proxy app:5000
-}

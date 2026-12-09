@@ -1,5 +1,5 @@
 # ---- Build stage ----
-FROM docker.io/library/golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59 AS build
+FROM docker.io/library/golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 
 WORKDIR /app
 
@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 RUN --mount=type=cache,target=/go/pkg/mod \
   --mount=type=cache,target=/root/.cache/go-build \
-  GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
+  GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
 
 COPY . .
 
@@ -67,4 +67,5 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD curl -fsS http://127.0.0.1:5000/livez || exit 1
 
-CMD ["/app/main"]
+# Platform CD only restarts this service, so pending goose migrations must run on start.
+CMD ["sh", "-ec", "goose -dir /app/db/migrations postgres \"$DSN\" up && exec /app/main"]

@@ -1,0 +1,58 @@
+# Disposable CI smoke stack. Dummy credentials only; never point at a real database.
+x-database-url: &database-url "postgresql://inventory_ci:inventory_ci_only@db:5432/inventory_ci?sslmode=disable"
+
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+
+    environment:
+      POSTGRES_DB: inventory_ci
+      POSTGRES_USER: inventory_ci
+      POSTGRES_PASSWORD: inventory_ci_only
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"',
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+    mem_limit: 512m
+    stop_grace_period: 30s
+
+  app:
+    image: "${APP_IMAGE:?APP_IMAGE is required}"
+    pull_policy: never
+    restart: "no"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    environment:
+      ADDR: ":5000"
+      ENVIRONMENT: production
+      DSN: *database-url
+
+      API_KEY: ci-dummy-api-key
+      JWT_ACCESS_SECRET: ci-dummy-access-secret-not-for-production
+      JWT_REFRESH_SECRET: ci-dummy-refresh-secret-not-for-production
+
+      ENABLE_FCM: "false"
+      ENABLE_SMTP: "false"
+
+    ports:
+      - "127.0.0.1::5000"
+
+    security_opt:
+      - no-new-privileges:true
+
+    cap_drop:
+      - ALL
+
+    mem_limit: 256m
+    cpus: 1.0
+    stop_grace_period: 30s

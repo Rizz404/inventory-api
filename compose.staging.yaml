@@ -1,0 +1,93 @@
+# Platform CD runtime. The executor overrides only the app image via compose.release.yaml.
+x-database-url: &database-url "postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:?POSTGRES_DB is required}?sslmode=disable"
+
+x-app-runtime: &app-runtime
+  image: "${APP_IMAGE:?APP_IMAGE is required}"
+  env_file: [.env]
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    mem_limit: 512m
+    cpus: 0.5
+    stop_grace_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    <<: *app-runtime
+    restart: unless-stopped
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    environment:
+      ADDR: ":5000"
+      DSN: *database-url
+
+    ports:
+      - "127.0.0.1:${APP_PORT:?APP_PORT is required}:5000"
+
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+    stop_grace_period: 30s
+
+  seed:
+    <<: *app-runtime
+    restart: "no"
+
+    profiles:
+      - seed
+
+    command:
+      - /app/seeder
+      - -type=all
+      - -count=10
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    environment:
+      DSN: *database-url
+
+    healthcheck:
+      disable: true
+
+volumes:
+  postgres_data:

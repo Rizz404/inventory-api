@@ -233,9 +233,9 @@ func PersonalStatisticsToResponse(stats *domain.UserPersonalStatistics) domain.U
 			},
 			RecentIssues: issueItems,
 			Summary: domain.UserPersonalIssueReportSummaryStatisticsResponse{
-				OpenIssuesCount:         stats.IssueReports.Summary.OpenIssuesCount,
-				ResolvedIssuesCount:     stats.IssueReports.Summary.ResolvedIssuesCount,
-				AverageResolutionDays:   domain.NewDecimal2(stats.IssueReports.Summary.AverageResolutionDays),
+				OpenIssuesCount:       stats.IssueReports.Summary.OpenIssuesCount,
+				ResolvedIssuesCount:   stats.IssueReports.Summary.ResolvedIssuesCount,
+				AverageResolutionDays: domain.NewDecimal2(stats.IssueReports.Summary.AverageResolutionDays),
 			},
 		},
 		Summary: domain.UserPersonalSummaryStatisticsResponse{

@@ -13,9 +13,9 @@ import (
 // Translatable interface for types that can be translated
 type Translatable interface {
 	GetLangCode() string
-	GetPrimaryText() string      // Main text to translate (e.g., CategoryName, LocationName, Title)
-	GetSecondaryText() *string   // Optional text (e.g., Description)
-	GetTertiaryText() *string    // Optional text (e.g., ResolutionNotes)
+	GetPrimaryText() string    // Main text to translate (e.g., CategoryName, LocationName, Title)
+	GetSecondaryText() *string // Optional text (e.g., Description)
+	GetTertiaryText() *string  // Optional text (e.g., ResolutionNotes)
 }
 
 // *===========================SUPPORTED LANGUAGES===========================*
@@ -68,8 +68,8 @@ type CategoryCreateTranslation struct {
 	Description  *string
 }
 
-func (t CategoryCreateTranslation) GetLangCode() string     { return t.LangCode }
-func (t CategoryCreateTranslation) GetPrimaryText() string  { return t.CategoryName }
+func (t CategoryCreateTranslation) GetLangCode() string       { return t.LangCode }
+func (t CategoryCreateTranslation) GetPrimaryText() string    { return t.CategoryName }
 func (t CategoryCreateTranslation) GetSecondaryText() *string { return t.Description }
 func (t CategoryCreateTranslation) GetTertiaryText() *string  { return nil }
 
@@ -92,8 +92,8 @@ type LocationCreateTranslation struct {
 	LocationName string
 }
 
-func (t LocationCreateTranslation) GetLangCode() string     { return t.LangCode }
-func (t LocationCreateTranslation) GetPrimaryText() string  { return t.LocationName }
+func (t LocationCreateTranslation) GetLangCode() string       { return t.LangCode }
+func (t LocationCreateTranslation) GetPrimaryText() string    { return t.LocationName }
 func (t LocationCreateTranslation) GetSecondaryText() *string { return nil }
 func (t LocationCreateTranslation) GetTertiaryText() *string  { return nil }
 
@@ -430,7 +430,7 @@ func AutoTranslateLocationUpdate(ctx context.Context, translator *gtranslate.Cli
 			break
 		}
 
-		if (updated.LocationName != nil && *updated.LocationName != existing.LocationName) {
+		if updated.LocationName != nil && *updated.LocationName != existing.LocationName {
 			changedTranslation = &updated
 			changedLangCode = lang
 			break

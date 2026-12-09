@@ -65,11 +65,11 @@ func NewService(r Repository) ScanLogService {
 func (s *Service) CreateScanLog(ctx context.Context, payload *domain.CreateScanLogPayload, scannedBy string) (domain.ScanLogResponse, error) {
 	// * Prepare domain scan log
 	newScanLog := domain.ScanLog{
-		AssetID:         payload.AssetID,
-		ScannedValue:    payload.ScannedValue,
-		ScanMethod:      payload.ScanMethod,
-		ScannedBy:       scannedBy,
-		ScanTimestamp:   time.Now().UTC(),
+		AssetID:       payload.AssetID,
+		ScannedValue:  payload.ScannedValue,
+		ScanMethod:    payload.ScanMethod,
+		ScannedBy:     scannedBy,
+		ScanTimestamp: time.Now().UTC(),
 	}
 
 	createdScanLog, err := s.Repo.CreateScanLog(ctx, &newScanLog)
