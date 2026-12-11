@@ -3,7 +3,6 @@ package maintenance_record
 import (
 	"context"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
@@ -52,6 +51,11 @@ type NotificationService interface {
 	CreateNotification(ctx context.Context, payload *domain.CreateNotificationPayload) (domain.NotificationResponse, error)
 }
 
+// ScheduleService validates the schedule a record belongs to
+type ScheduleService interface {
+	GetMaintenanceScheduleById(ctx context.Context, scheduleId string, langCode string) (domain.MaintenanceScheduleResponse, error)
+}
+
 // MaintenanceRecordService business operations
 type MaintenanceRecordService interface {
 	CreateMaintenanceRecord(ctx context.Context, payload *domain.CreateMaintenanceRecordPayload, performedBy string) (domain.MaintenanceRecordResponse, error)
@@ -74,9 +78,26 @@ type Service struct {
 	UserService         UserService
 	NotificationService NotificationService
 	Translator          *gtranslate.Client
+	// * Optional; when set, ScheduleID is validated to exist and belong to the record's asset
+	ScheduleService ScheduleService
 }
 
 var _ MaintenanceRecordService = (*Service)(nil)
+
+// validateSchedule ensures scheduleId (if any) exists and targets assetId
+func (s *Service) validateSchedule(ctx context.Context, scheduleId *string, assetId string) error {
+	if scheduleId == nil || *scheduleId == "" || s.ScheduleService == nil {
+		return nil
+	}
+	schedule, err := s.ScheduleService.GetMaintenanceScheduleById(ctx, *scheduleId, mapper.DefaultLangCode)
+	if err != nil {
+		return err
+	}
+	if schedule.AssetID != assetId {
+		return domain.ErrBadRequest("maintenance schedule does not belong to the given asset")
+	}
+	return nil
+}
 
 func NewService(r Repository, assetSvc AssetService, userSvc UserService, notificationSvc NotificationService, translator *gtranslate.Client) MaintenanceRecordService {
 	return &Service{Repo: r, AssetService: assetSvc, UserService: userSvc, NotificationService: notificationSvc, Translator: translator}
@@ -88,6 +109,10 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 		return domain.MaintenanceRecordResponse{}, err
 	} else if !exists {
 		return domain.MaintenanceRecordResponse{}, domain.ErrNotFoundWithKey(utils.ErrAssetNotFoundKey)
+	}
+
+	if err := s.validateSchedule(ctx, payload.ScheduleID, payload.AssetID); err != nil {
+		return domain.MaintenanceRecordResponse{}, err
 	}
 
 	// Determine performer: use payload if provided, otherwise fallback to performedBy param
@@ -152,8 +177,8 @@ func (s *Service) CreateMaintenanceRecord(ctx context.Context, payload *domain.C
 	// * Auto-translate missing languages in background
 	go s.autoTranslateCreateMaintenanceRecordAsync(created.ID, payload.Translations)
 
-	// Send notification for completed maintenance
-	s.sendMaintenanceCompletedNotification(ctx, &created)
+	// Send notification asynchronously based on the recorded result
+	go s.sendMaintenanceResultNotification(context.Background(), &created)
 
 	return mapper.MaintenanceRecordToResponse(&created, mapper.DefaultLangCode), nil
 }
@@ -185,16 +210,9 @@ func (s *Service) UpdateMaintenanceRecord(ctx context.Context, recordId string, 
 		go s.autoTranslateUpdateMaintenanceRecordAsync(recordId, payload.Translations, updated.Translations)
 	}
 
-	// Check if this update indicates a failed maintenance (e.g., notes contain "failed")
-	failureReason := ""
-	for _, t := range payload.Translations {
-		if t.Notes != nil && (strings.Contains(strings.ToLower(*t.Notes), "failed") || strings.Contains(strings.ToLower(*t.Notes), "error")) {
-			failureReason = *t.Notes
-			break
-		}
-	}
-	if failureReason != "" {
-		s.sendMaintenanceFailedNotification(ctx, &updated, failureReason)
+	// Notify when the result is changed to Failed
+	if payload.Result != nil && *payload.Result == domain.ResultFailed {
+		go s.sendMaintenanceFailedNotification(context.Background(), &updated, recordNotes(&updated))
 	}
 
 	return mapper.MaintenanceRecordToResponse(&updated, langCode), nil
@@ -231,6 +249,10 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 		}
 
 		var completionDate *time.Time
+		if err := s.validateSchedule(ctx, item.ScheduleID, item.AssetID); err != nil {
+			return domain.BulkCreateMaintenanceRecordsResponse{}, err
+		}
+
 		if item.CompletionDate != nil {
 			parsedDate, err := time.ParseInLocation("2006-01-02", *item.CompletionDate, time.UTC)
 			if err != nil {
@@ -287,7 +309,7 @@ func (s *Service) BulkCreateMaintenanceRecords(ctx context.Context, payload *dom
 
 	// * Send notifications asynchronously
 	for i := range created {
-		go s.sendMaintenanceCompletedNotification(ctx, &created[i])
+		go s.sendMaintenanceResultNotification(context.Background(), &created[i])
 	}
 
 	// * Convert to responses
@@ -368,6 +390,40 @@ func (s *Service) GetMaintenanceRecordStatistics(ctx context.Context) (domain.Ma
 	return mapper.MaintenanceRecordStatisticsToResponse(&stats), nil
 }
 
+func recoverPanic(name string) {
+	if r := recover(); r != nil {
+		log.Printf("%s panic: %v", name, r)
+	}
+}
+
+// recordNotes returns the en-US notes, falling back to the first translation's notes
+func recordNotes(record *domain.MaintenanceRecord) string {
+	for _, t := range record.Translations {
+		if t.LangCode == "en-US" && t.Notes != nil {
+			return *t.Notes
+		}
+	}
+	if len(record.Translations) > 0 && record.Translations[0].Notes != nil {
+		return *record.Translations[0].Notes
+	}
+	return ""
+}
+
+// isFailedResult reports whether a record result should trigger a failure notification instead of a completion one
+func isFailedResult(result domain.MaintenanceResult) bool {
+	return result == domain.ResultFailed
+}
+
+// sendMaintenanceResultNotification picks the failed or completed notification from the record result
+func (s *Service) sendMaintenanceResultNotification(ctx context.Context, record *domain.MaintenanceRecord) {
+	defer recoverPanic("sendMaintenanceResultNotification")
+	if isFailedResult(record.Result) {
+		s.sendMaintenanceFailedNotification(ctx, record, recordNotes(record))
+		return
+	}
+	s.sendMaintenanceCompletedNotification(ctx, record)
+}
+
 // sendMaintenanceCompletedNotification sends notification for completed maintenance
 func (s *Service) sendMaintenanceCompletedNotification(ctx context.Context, record *domain.MaintenanceRecord) {
 	if s.NotificationService == nil {
@@ -384,19 +440,7 @@ func (s *Service) sendMaintenanceCompletedNotification(ctx context.Context, reco
 		return
 	}
 
-	// Get notes from translations (default to first or empty)
-	notes := ""
-	for _, t := range record.Translations {
-		if t.LangCode == "en-US" && t.Notes != nil {
-			notes = *t.Notes
-			break
-		}
-	}
-	if notes == "" && len(record.Translations) > 0 && record.Translations[0].Notes != nil {
-		notes = *record.Translations[0].Notes
-	}
-
-	titleKey, messageKey, params := messages.MaintenanceCompletedNotification(asset.AssetName, asset.AssetTag, notes)
+	titleKey, messageKey, params := messages.MaintenanceCompletedNotification(asset.AssetName, asset.AssetTag, recordNotes(record))
 	utilTranslations := messages.GetMaintenanceRecordNotificationTranslations(titleKey, messageKey, params)
 
 	// Convert to domain translations
@@ -427,6 +471,7 @@ func (s *Service) sendMaintenanceCompletedNotification(ctx context.Context, reco
 
 // sendMaintenanceFailedNotification sends notification for failed maintenance
 func (s *Service) sendMaintenanceFailedNotification(ctx context.Context, record *domain.MaintenanceRecord, failureReason string) {
+	defer recoverPanic("sendMaintenanceFailedNotification")
 	if s.NotificationService == nil {
 		return
 	}
@@ -474,6 +519,7 @@ func (s *Service) sendMaintenanceFailedNotification(ctx context.Context, record 
 
 // autoTranslateCreateMaintenanceRecordAsync translates maintenance record to missing languages in background
 func (s *Service) autoTranslateCreateMaintenanceRecordAsync(recordID string, userTranslations []domain.CreateMaintenanceRecordTranslationPayload) {
+	defer recoverPanic("autoTranslateCreateMaintenanceRecordAsync")
 	if len(userTranslations) >= 3 {
 		return // All languages provided, no need to translate
 	}
@@ -529,6 +575,7 @@ func (s *Service) autoTranslateCreateMaintenanceRecordAsync(recordID string, use
 
 // autoTranslateUpdateMaintenanceRecordAsync translates maintenance record updates to missing languages in background
 func (s *Service) autoTranslateUpdateMaintenanceRecordAsync(recordID string, userUpdates []domain.UpdateMaintenanceRecordTranslationPayload, existingTranslations []domain.MaintenanceRecordTranslation) {
+	defer recoverPanic("autoTranslateUpdateMaintenanceRecordAsync")
 	if len(userUpdates) == 0 {
 		return // No updates provided
 	}

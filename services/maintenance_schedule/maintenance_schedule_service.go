@@ -159,7 +159,7 @@ func (s *Service) CreateMaintenanceSchedule(ctx context.Context, payload *domain
 	go s.autoTranslateCreateMaintenanceScheduleAsync(created.ID, payload.Translations)
 
 	// Send notification asynchronously
-	go s.sendMaintenanceScheduledNotification(ctx, &created)
+	go s.sendMaintenanceScheduledNotification(context.Background(), &created)
 
 	return mapper.MaintenanceScheduleToResponse(&created, mapper.DefaultLangCode), nil
 }
@@ -272,7 +272,7 @@ func (s *Service) BulkCreateMaintenanceSchedules(ctx context.Context, payload *d
 
 	// Send notifications for all created schedules
 	for i := range created {
-		go s.sendMaintenanceScheduledNotification(ctx, &created[i])
+		go s.sendMaintenanceScheduledNotification(context.Background(), &created[i])
 	}
 
 	// * Convert to responses
@@ -357,6 +357,7 @@ func (s *Service) GetMaintenanceScheduleStatistics(ctx context.Context) (domain.
 
 // sendMaintenanceScheduledNotification sends notification for new maintenance schedule
 func (s *Service) sendMaintenanceScheduledNotification(ctx context.Context, schedule *domain.MaintenanceSchedule) {
+	defer recoverPanic("sendMaintenanceScheduledNotification")
 	if s.NotificationService == nil {
 		log.Printf("Notification service not available, skipping maintenance scheduled notification for schedule ID: %s", schedule.ID)
 		return
@@ -405,6 +406,7 @@ func (s *Service) sendMaintenanceScheduledNotification(ctx context.Context, sche
 
 // autoTranslateCreateMaintenanceScheduleAsync translates maintenance schedule to missing languages in background
 func (s *Service) autoTranslateCreateMaintenanceScheduleAsync(scheduleID string, userTranslations []domain.CreateMaintenanceScheduleTranslationPayload) {
+	defer recoverPanic("autoTranslateCreateMaintenanceScheduleAsync")
 	if len(userTranslations) >= 3 {
 		return // All languages provided, no need to translate
 	}
@@ -460,6 +462,7 @@ func (s *Service) autoTranslateCreateMaintenanceScheduleAsync(scheduleID string,
 
 // autoTranslateUpdateMaintenanceScheduleAsync translates maintenance schedule updates to missing languages in background
 func (s *Service) autoTranslateUpdateMaintenanceScheduleAsync(scheduleID string, userUpdates []domain.UpdateMaintenanceScheduleTranslationPayload, existingTranslations []domain.MaintenanceScheduleTranslation) {
+	defer recoverPanic("autoTranslateUpdateMaintenanceScheduleAsync")
 	if len(userUpdates) == 0 {
 		return // No updates provided
 	}

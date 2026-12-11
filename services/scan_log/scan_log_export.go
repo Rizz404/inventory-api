@@ -62,7 +62,7 @@ func (s *Service) ExportScanLogList(ctx context.Context, payload domain.ExportSc
 
 // exportScanLogListToPDF generates PDF file for scan log list using gopdf
 func (s *Service) exportScanLogListToPDF(logs []domain.ScanLogListResponse, langCode string) ([]byte, error) {
-	workDir, _ := os.Getwd()
+	workDir := exportResourceDir()
 	fontRegularPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Regular.ttf")
 	fontBoldPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Bold.ttf")
 	logoPath := filepath.Join(workDir, "assets", "images", "fts-logo.png")
@@ -385,4 +385,18 @@ func (s *Service) exportScanLogListToExcel(logs []domain.ScanLogListResponse) ([
 	}
 
 	return buffer.Bytes(), nil
+}
+
+// exportResourceDir returns the directory holding assets/fonts: the working directory, else the executable's directory
+func exportResourceDir() string {
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(filepath.Join(wd, "assets", "fonts")); err == nil {
+			return wd
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Dir(exe)
+	}
+	wd, _ := os.Getwd()
+	return wd
 }

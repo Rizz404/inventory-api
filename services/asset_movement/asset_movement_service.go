@@ -468,6 +468,11 @@ func (s *Service) GetAssetMovementStatistics(ctx context.Context) (domain.AssetM
 
 // sendLocationChangeNotification sends notification when asset location changes
 func (s *Service) sendLocationChangeNotification(ctx context.Context, movement *domain.AssetMovement, asset *domain.AssetResponse) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("sendLocationChangeNotification panic: %v", r)
+		}
+	}()
 	if s.NotificationService == nil {
 		log.Printf("Notification service not available, skipping location change notification for asset ID: %s", asset.ID)
 		return
@@ -537,6 +542,11 @@ func (s *Service) sendLocationChangeNotification(ctx context.Context, movement *
 
 // sendUserAssignmentNotification sends notification when asset is assigned to a user
 func (s *Service) sendUserAssignmentNotification(ctx context.Context, movement *domain.AssetMovement, asset *domain.AssetResponse) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("sendUserAssignmentNotification panic: %v", r)
+		}
+	}()
 	if s.NotificationService == nil {
 		log.Printf("Notification service not available, skipping user assignment notification for asset ID: %s", asset.ID)
 		return

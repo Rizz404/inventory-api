@@ -64,7 +64,7 @@ func (s *Service) ExportMaintenanceRecordList(ctx context.Context, payload domai
 
 // exportMaintenanceRecordListToPDF generates PDF file for maintenance record list using gopdf
 func (s *Service) exportMaintenanceRecordListToPDF(records []domain.MaintenanceRecordResponse, langCode string) ([]byte, error) {
-	workDir, _ := os.Getwd()
+	workDir := exportResourceDir()
 	fontRegularPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Regular.ttf")
 	fontBoldPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Bold.ttf")
 	logoPath := filepath.Join(workDir, "assets", "images", "fts-logo.png")
@@ -437,4 +437,18 @@ func (s *Service) exportMaintenanceRecordListToExcel(records []domain.Maintenanc
 	}
 
 	return buffer.Bytes(), nil
+}
+
+// exportResourceDir returns the directory holding assets/fonts: the working directory, else the executable's directory
+func exportResourceDir() string {
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(filepath.Join(wd, "assets", "fonts")); err == nil {
+			return wd
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Dir(exe)
+	}
+	wd, _ := os.Getwd()
+	return wd
 }

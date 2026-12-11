@@ -88,6 +88,32 @@ func NewService(r Repository, notificationService NotificationService, userRepo 
 	}
 }
 
+// maxCategoryDepth caps the ancestor walk so pre-existing cycles cannot loop forever
+const maxCategoryDepth = 100
+
+// checkParentNotDescendant rejects a parent that is the category itself or one of its descendants
+func (s *Service) checkParentNotDescendant(ctx context.Context, categoryId, parentId string) error {
+	errCycle := domain.ErrBadRequest("category cannot be its own parent or descendant")
+	current := parentId
+	for i := 0; i < maxCategoryDepth && current != ""; i++ {
+		if current == categoryId {
+			return errCycle
+		}
+		ancestor, err := s.Repo.GetCategoryById(ctx, current)
+		if err != nil {
+			return err
+		}
+		if ancestor.ParentID == nil {
+			return nil
+		}
+		current = *ancestor.ParentID
+	}
+	if current != "" {
+		return errCycle
+	}
+	return nil
+}
+
 // *===========================MUTATION===========================*
 func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCategoryPayload, imageFile *multipart.FileHeader) (domain.CategoryResponse, error) {
 	// * Check if category code already exists
@@ -108,6 +134,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 
 	// * Handle image upload if file is provided
 	var imageURL *string
+	uploadedPublicID := ""
 	if imageFile != nil {
 		// Upload file to Cloudinary if client is available
 		if s.CloudinaryClient != nil {
@@ -124,6 +151,7 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 				return domain.CategoryResponse{}, domain.ErrBadRequest(errorMsg)
 			}
 			imageURL = &uploadResult.SecureURL
+			uploadedPublicID = uploadResult.PublicID
 		} else {
 			return domain.CategoryResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
 		}
@@ -151,6 +179,14 @@ func (s *Service) CreateCategory(ctx context.Context, payload *domain.CreateCate
 
 	createdCategory, err := s.Repo.CreateCategory(ctx, &newCategory)
 	if err != nil {
+		if uploadedPublicID != "" {
+			// * Best effort: the uploaded image is unreferenced when the DB write fails
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if delErr := s.CloudinaryClient.DeleteFile(cleanupCtx, uploadedPublicID); delErr != nil {
+				log.Printf("Warning: Failed to delete orphaned category image %s: %v", uploadedPublicID, delErr)
+			}
+			cancel()
+		}
 		return domain.CategoryResponse{}, err
 	}
 
@@ -276,6 +312,9 @@ func (s *Service) UpdateCategory(ctx context.Context, categoryId string, payload
 			return domain.CategoryResponse{}, err
 		} else if !parentExists {
 			return domain.CategoryResponse{}, domain.ErrNotFoundWithKey(utils.ErrCategoryNotFoundKey)
+		}
+		if err := s.checkParentNotDescendant(ctx, categoryId, *payload.ParentID); err != nil {
+			return domain.CategoryResponse{}, err
 		}
 	}
 
@@ -550,6 +589,11 @@ func (s *Service) sendCategoryUpdatedNotification(ctx context.Context, categoryI
 // autoTranslateCategoryAsync translates missing category translations in background
 // Timeout: 30 seconds
 func (s *Service) autoTranslateCategoryAsync(categoryID string, userTranslations []domain.CreateCategoryTranslationPayload) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("autoTranslateCategoryAsync panic: %v", r)
+		}
+	}()
 	// Create context with 30-second timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -620,6 +664,11 @@ func (s *Service) autoTranslateCategoryAsync(categoryID string, userTranslations
 // autoTranslateUpdateCategoryAsync translates missing category update translations in background
 // Timeout: 30 seconds
 func (s *Service) autoTranslateUpdateCategoryAsync(categoryID string, userUpdates []domain.UpdateCategoryTranslationPayload, existingTranslations []domain.CategoryTranslation) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("autoTranslateUpdateCategoryAsync panic: %v", r)
+		}
+	}()
 	// Create context with 30-second timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

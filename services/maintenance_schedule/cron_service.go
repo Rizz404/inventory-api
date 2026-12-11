@@ -21,8 +21,8 @@ type CronService struct {
 
 // NewCronService creates a new cron service instance
 func NewCronService(repo Repository, assetService AssetService, notificationService NotificationService) *CronService {
-	// Create cron instance with seconds field support
-	c := cron.New(cron.WithSeconds())
+	// Create cron instance with seconds field support; cron v3 does not recover job panics by default
+	c := cron.New(cron.WithSeconds(), cron.WithChain(cron.Recover(cron.PrintfLogger(log.Default()))))
 
 	return &CronService{
 		cron:                c,
@@ -34,20 +34,20 @@ func NewCronService(repo Repository, assetService AssetService, notificationServ
 
 // Start begins all scheduled cron jobs
 func (cs *CronService) Start() error {
+	// Update recurring schedules daily at 8:55 AM, before the checks so advanced schedules are not reported overdue
+	_, err := cs.cron.AddFunc("0 55 8 * * *", cs.updateRecurringSchedules)
+	if err != nil {
+		return err
+	}
+
 	// Check maintenance due soon daily at 9:00 AM
-	_, err := cs.cron.AddFunc("0 0 9 * * *", cs.checkMaintenanceDueSoon)
+	_, err = cs.cron.AddFunc("0 0 9 * * *", cs.checkMaintenanceDueSoon)
 	if err != nil {
 		return err
 	}
 
 	// Check overdue maintenance daily at 9:30 AM
 	_, err = cs.cron.AddFunc("0 30 9 * * *", cs.checkOverdueMaintenance)
-	if err != nil {
-		return err
-	}
-
-	// Update recurring schedules daily at 10:00 AM
-	_, err = cs.cron.AddFunc("0 0 10 * * *", cs.updateRecurringSchedules)
 	if err != nil {
 		return err
 	}
@@ -76,8 +76,12 @@ func (cs *CronService) checkMaintenanceDueSoon() {
 		return
 	}
 
-	// Send notification asynchronously for each schedule
+	// Send notification asynchronously only on reminder days to avoid daily duplicates
+	today := time.Now().UTC()
 	for _, schedule := range schedules {
+		if !isReminderDay(today, schedule.NextScheduledDate, 7, 1) {
+			continue
+		}
 		scheduleCopy := schedule // Avoid closure issue
 		go cs.sendMaintenanceDueSoonNotification(context.Background(), &scheduleCopy)
 	}
@@ -108,6 +112,7 @@ func (cs *CronService) checkOverdueMaintenance() {
 
 // sendMaintenanceDueSoonNotification sends notification for maintenance due soon
 func (cs *CronService) sendMaintenanceDueSoonNotification(ctx context.Context, schedule *domain.MaintenanceSchedule) {
+	defer recoverPanic("sendMaintenanceDueSoonNotification")
 	if cs.notificationService == nil {
 		log.Printf("Notification service not available, skipping maintenance due soon notification for schedule ID: %s", schedule.ID)
 		return
@@ -159,6 +164,7 @@ func (cs *CronService) sendMaintenanceDueSoonNotification(ctx context.Context, s
 
 // sendMaintenanceOverdueNotification sends notification for overdue maintenance
 func (cs *CronService) sendMaintenanceOverdueNotification(ctx context.Context, schedule *domain.MaintenanceSchedule) {
+	defer recoverPanic("sendMaintenanceOverdueNotification")
 	if cs.notificationService == nil {
 		log.Printf("Notification service not available, skipping overdue maintenance notification for schedule ID: %s", schedule.ID)
 		return
@@ -227,8 +233,15 @@ func (cs *CronService) updateRecurringSchedules() {
 			continue
 		}
 
-		// Calculate next scheduled date based on interval
-		nextDate := calculateNextScheduledDate(schedule.NextScheduledDate, *schedule.IntervalValue, *schedule.IntervalUnit)
+		// Advance by whole intervals until the next scheduled date is in the future
+		if *schedule.IntervalValue <= 0 {
+			log.Printf("Schedule ID %s has non-positive interval, skipping", schedule.ID)
+			continue
+		}
+		nextDate, ok := advanceToFuture(schedule.NextScheduledDate, *schedule.IntervalValue, *schedule.IntervalUnit, time.Now().UTC())
+		if !ok {
+			log.Printf("Schedule ID %s still in the past after %d intervals, saving progress", schedule.ID, maxAdvanceIterations)
+		}
 
 		// Update the schedule
 		updatePayload := &domain.UpdateMaintenanceSchedulePayload{
@@ -237,7 +250,6 @@ func (cs *CronService) updateRecurringSchedules() {
 
 		// Reset last_executed_date to current next_scheduled_date
 		lastExecuted := schedule.NextScheduledDate
-		updatePayload.NextScheduledDate = utils.StringPtr(nextDate.Format("2006-01-02"))
 
 		_, err := cs.repo.UpdateSchedule(ctx, schedule.ID, updatePayload)
 		if err != nil {
@@ -252,19 +264,84 @@ func (cs *CronService) updateRecurringSchedules() {
 
 		updated++
 		log.Printf("Updated recurring schedule ID %s: next date %s -> %s", schedule.ID, schedule.NextScheduledDate.Format("2006-01-02"), nextDate.Format("2006-01-02"))
-
-		// Check if auto-complete is enabled for non-recurring after first execution
-		if schedule.AutoComplete && !schedule.IsRecurring {
-			completePayload := &domain.UpdateMaintenanceSchedulePayload{
-				State: utils.Ptr(domain.StateCompleted),
-			}
-			if _, err := cs.repo.UpdateSchedule(ctx, schedule.ID, completePayload); err != nil {
-				log.Printf("Failed to auto-complete schedule ID %s: %v", schedule.ID, err)
-			}
-		}
 	}
 
 	log.Printf("Recurring schedules update completed. Updated %d schedules", updated)
+
+	// Runs before the overdue check so auto-completed schedules are not reported overdue
+	cs.autoCompleteSchedules(ctx)
+}
+
+// autoCompleteSchedules marks passed non-recurring schedules with auto_complete enabled as completed
+func (cs *CronService) autoCompleteSchedules(ctx context.Context) {
+	schedules, err := cs.repo.GetOverdueSchedules(ctx)
+	if err != nil {
+		log.Printf("Failed to fetch schedules for auto-complete: %v", err)
+		return
+	}
+
+	completed := 0
+	for _, schedule := range schedules {
+		if schedule.IsRecurring || !schedule.AutoComplete {
+			continue
+		}
+		completePayload := &domain.UpdateMaintenanceSchedulePayload{
+			State: utils.Ptr(domain.StateCompleted),
+		}
+		if _, err := cs.repo.UpdateSchedule(ctx, schedule.ID, completePayload); err != nil {
+			log.Printf("Failed to auto-complete schedule ID %s: %v", schedule.ID, err)
+			continue
+		}
+		lastExecuted := schedule.NextScheduledDate
+		if err := cs.repo.UpdateLastExecutedDate(ctx, schedule.ID, &lastExecuted); err != nil {
+			log.Printf("Failed to update last_executed_date for schedule ID %s: %v", schedule.ID, err)
+		}
+		completed++
+	}
+
+	log.Printf("Auto-complete check completed. Completed %d schedules", completed)
+}
+
+// maxAdvanceIterations caps the catch-up loop for very old dates or tiny intervals
+const maxAdvanceIterations = 1000
+
+// advanceToFuture adds whole intervals until the stored date (truncated to a UTC day, as persisted) is after now.
+// Returns false (with the partial progress) if the cap is reached; intervalValue must be positive.
+func advanceToFuture(current time.Time, intervalValue int, intervalUnit domain.IntervalUnit, now time.Time) (time.Time, bool) {
+	// * next_scheduled_date is stored as a date, so sub-day intervals can only land on the next day
+	if intervalUnit == domain.IntervalMinutes || intervalUnit == domain.IntervalHours || intervalValue <= 0 {
+		return truncateToUTCDate(now).AddDate(0, 0, 1), true
+	}
+	next := current
+	for i := 0; i < maxAdvanceIterations; i++ {
+		next = calculateNextScheduledDate(next, intervalValue, intervalUnit)
+		if truncateToUTCDate(next).After(now) {
+			return next, true
+		}
+	}
+	return next, false
+}
+
+func truncateToUTCDate(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// isReminderDay reports whether the whole UTC days from today until due equals one of offsets
+func isReminderDay(today, due time.Time, offsets ...int) bool {
+	days := int(truncateToUTCDate(due).Sub(truncateToUTCDate(today)).Hours() / 24)
+	for _, o := range offsets {
+		if days == o {
+			return true
+		}
+	}
+	return false
+}
+
+func recoverPanic(name string) {
+	if r := recover(); r != nil {
+		log.Printf("%s panic: %v", name, r)
+	}
 }
 
 // calculateNextScheduledDate calculates the next scheduled date based on interval

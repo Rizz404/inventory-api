@@ -3,6 +3,7 @@ package asset
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -76,10 +77,24 @@ func (s *Service) ExportAssetList(ctx context.Context, payload *domain.ExportAss
 	}
 }
 
+// exportResourceDir returns the directory holding assets/fonts: the working directory, else the executable's directory
+func exportResourceDir() string {
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(filepath.Join(wd, "assets", "fonts")); err == nil {
+			return wd
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Dir(exe)
+	}
+	wd, _ := os.Getwd()
+	return wd
+}
+
 // exportAssetListToPDF generates PDF file for asset list using gopdf (supports Unicode/CJK)
 func (s *Service) exportAssetListToPDF(assets []domain.AssetResponse, includeDataMatrix bool, langCode string) ([]byte, error) {
 	// Get absolute path for fonts and logo
-	workDir, _ := os.Getwd()
+	workDir := exportResourceDir()
 	fontRegularPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Regular.ttf")
 	fontBoldPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Bold.ttf")
 	logoPath := filepath.Join(workDir, "assets", "images", "fts-logo.png")
@@ -563,6 +578,9 @@ func (s *Service) ExportAssetStatistics(ctx context.Context, langCode string) ([
 	// Generate PDF with charts
 	data, err := s.exportAssetStatisticsToPDF(stats)
 	if err != nil {
+		if errors.Is(err, errStatisticsExportNotImplemented) {
+			return nil, "", domain.NewAppError(501, "statistics export is not implemented", nil)
+		}
 		return nil, "", domain.ErrInternal(err)
 	}
 
@@ -575,8 +593,10 @@ func (s *Service) ExportAssetStatistics(ctx context.Context, langCode string) ([
 // TODO: Implement statistics PDF using gopdf
 // exportAssetStatisticsToPDF generates PDF file with charts for statistics
 func (s *Service) exportAssetStatisticsToPDF(stats domain.AssetStatistics) ([]byte, error) {
-	return nil, fmt.Errorf("statistics PDF export not yet implemented with gopdf")
+	return nil, errStatisticsExportNotImplemented
 }
+
+var errStatisticsExportNotImplemented = errors.New("statistics PDF export not yet implemented with gopdf")
 
 // ! OLD MAROTO CODE BELOW - commented for future reference
 /*
@@ -828,7 +848,8 @@ func (s *Service) ExportAssetDataMatrix(ctx context.Context, payload *domain.Exp
 	// Get assets without pagination
 	assets, err := s.Repo.GetAssetsForExport(ctx, params, langCode)
 	if err != nil {
-		return nil, "", domain.ErrInternal(err)
+		// * Repository already returns domain errors (e.g. 400 when the export row cap is exceeded)
+		return nil, "", err
 	}
 
 	// Convert to responses
@@ -851,11 +872,7 @@ func (s *Service) ExportAssetDataMatrix(ctx context.Context, payload *domain.Exp
 // exportAssetDataMatrixToPDF generates PDF file with data matrix codes in grid layout
 func (s *Service) exportAssetDataMatrixToPDF(assets []domain.AssetResponse, langCode string) ([]byte, error) {
 	// Get absolute path for fonts
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
-	fontPath := filepath.Join(cwd, "assets", "fonts", "NotoSansJP-Regular.ttf")
+	fontPath := filepath.Join(exportResourceDir(), "assets", "fonts", "NotoSansJP-Regular.ttf")
 
 	// Initialize gopdf
 	pdf := gopdf.GoPdf{}
@@ -865,7 +882,7 @@ func (s *Service) exportAssetDataMatrixToPDF(assets []domain.AssetResponse, lang
 	})
 
 	// Load font
-	err = pdf.AddTTFFont("noto", fontPath)
+	err := pdf.AddTTFFont("noto", fontPath)
 	if err != nil {
 		return nil, err
 	}
@@ -1005,16 +1022,15 @@ func (s *Service) exportAssetDataMatrixToPDF(assets []domain.AssetResponse, lang
 			// Calculate max width for text (with padding)
 			maxTextWidth := cellWidth - 10
 
-			// Truncate if too long
+			// Truncate if too long (by runes, so multibyte names are not split)
+			nameRunes := []rune(assetName)
 			for {
 				nameWidth, _ := pdf.MeasureTextWidth(assetName)
-				if nameWidth <= maxTextWidth {
+				if nameWidth <= maxTextWidth || len(nameRunes) <= 1 {
 					break
 				}
-				if len(assetName) <= 4 {
-					break
-				}
-				assetName = assetName[:len(assetName)-4] + "..."
+				nameRunes = nameRunes[:len(nameRunes)-1]
+				assetName = string(nameRunes) + "..."
 			}
 
 			assetNameWidth, _ := pdf.MeasureTextWidth(assetName)
