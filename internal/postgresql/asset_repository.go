@@ -100,6 +100,7 @@ func (r *AssetRepository) BulkCreateAssets(ctx context.Context, assets []domain.
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -149,9 +150,12 @@ func (r *AssetRepository) UpdateAsset(ctx context.Context, assetId string, paylo
 }
 
 func (r *AssetRepository) DeleteAsset(ctx context.Context, assetId string) error {
-	err := r.db.WithContext(ctx).Delete(&model.Asset{}, "id = ?", assetId).Error
-	if err != nil {
-		return domain.ErrInternal(err)
+	res := r.db.WithContext(ctx).Delete(&model.Asset{}, "id = ?", assetId)
+	if res.Error != nil {
+		return domain.ErrInternal(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound("asset")
 	}
 	return nil
 }
@@ -190,6 +194,7 @@ func (r *AssetRepository) BulkDeleteAssets(ctx context.Context, assetIds []strin
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -269,20 +274,26 @@ func (r *AssetRepository) GetAssetsCursor(ctx context.Context, params domain.Ass
 	// Apply filters
 	db = r.applyAssetFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyAssetSorts(db, params.Sort)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("a.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("a.id DESC")
+		sortExpr, dir = "a."+mapper.MapAssetSortFieldToColumn(params.Sort.Field), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("a.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("a.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "assets a", "a.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.Asset{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -542,7 +553,7 @@ func (r *AssetRepository) GetAssetStatistics(ctx context.Context) (domain.AssetS
 		Table("assets a").
 		Select("c.id as category_id, c.category_code, COALESCE(ct.category_name, c.category_code) as category_name, COUNT(a.id) as asset_count").
 		Joins("INNER JOIN categories c ON a.category_id = c.id").
-		Joins("LEFT JOIN category_translations ct ON c.id = ct.category_id AND ct.lang_code = 'en'").
+		Joins("LEFT JOIN category_translations ct ON c.id = ct.category_id AND ct.lang_code = 'en-US'").
 		Group("c.id, c.category_code, ct.category_name").
 		Order("asset_count DESC").
 		Scan(&categoryStats).Error; err != nil {
@@ -575,7 +586,7 @@ func (r *AssetRepository) GetAssetStatistics(ctx context.Context) (domain.AssetS
 		Table("assets a").
 		Select("l.id as location_id, l.location_code, COALESCE(lt.location_name, l.location_code) as location_name, COUNT(a.id) as asset_count").
 		Joins("INNER JOIN locations l ON a.location_id = l.id").
-		Joins("LEFT JOIN location_translations lt ON l.id = lt.location_id AND lt.lang_code = 'en'").
+		Joins("LEFT JOIN location_translations lt ON l.id = lt.location_id AND lt.lang_code = 'en-US'").
 		Where("a.location_id IS NOT NULL").
 		Group("l.id, l.location_code, lt.location_name").
 		Order("asset_count DESC").
@@ -634,12 +645,20 @@ func (r *AssetRepository) GetAssetStatistics(ctx context.Context) (domain.AssetS
 	stats.Summary.LeastExpensiveAssetValue = valueStats.MinValue
 
 	// Get earliest and latest creation dates
-	var earliestDate, latestDate time.Time
-	if err := r.db.WithContext(ctx).Model(&model.Asset{}).Select("MIN(created_at)").Scan(&earliestDate).Error; err != nil {
+	// NULL on empty tables, so scan into pointers and keep zero time
+	var earliestPtr, latestPtr *time.Time
+	if err := r.db.WithContext(ctx).Model(&model.Asset{}).Select("MIN(created_at)").Row().Scan(&earliestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
 	}
-	if err := r.db.WithContext(ctx).Model(&model.Asset{}).Select("MAX(created_at)").Scan(&latestDate).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.Asset{}).Select("MAX(created_at)").Row().Scan(&latestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
+	}
+	var earliestDate, latestDate time.Time
+	if earliestPtr != nil {
+		earliestDate = *earliestPtr
+	}
+	if latestPtr != nil {
+		latestDate = *latestPtr
 	}
 
 	stats.Summary.EarliestCreationDate = earliestDate
@@ -663,7 +682,7 @@ func (r *AssetRepository) GetLastAssetTagByCategory(ctx context.Context, categor
 	// to get the highest tag number (not by creation time)
 	err := r.db.WithContext(ctx).
 		Where("category_id = ?", categoryId).
-		Order("asset_tag DESC").
+		Order("LENGTH(asset_tag) DESC, asset_tag DESC").
 		Limit(1).
 		First(&asset).Error
 
@@ -684,7 +703,7 @@ func (r *AssetRepository) GetLastAssetTagsByCategoryBatch(ctx context.Context, c
 	// Get the last 'quantity' asset tags for the given category, ordered by asset_tag descending
 	err := r.db.WithContext(ctx).
 		Where("category_id = ?", categoryId).
-		Order("asset_tag DESC").
+		Order("LENGTH(asset_tag) DESC, asset_tag DESC").
 		Limit(quantity).
 		Select("asset_tag").
 		Find(&assets).Error
@@ -724,9 +743,12 @@ func (r *AssetRepository) GetAssetsForExport(ctx context.Context, params domain.
 	// Apply sorting
 	db = r.applyAssetSorts(db, params.Sort)
 
-	// No pagination for export - get all matching assets
-	if err := db.Find(&assets).Error; err != nil {
+	// Export is capped at MaxExportRows; one extra row detects overflow
+	if err := db.Limit(MaxExportRows + 1).Find(&assets).Error; err != nil {
 		return nil, domain.ErrInternal(err)
+	}
+	if err := checkExportRows(len(assets)); err != nil {
+		return nil, err
 	}
 
 	// Convert to domain assets using helper function
@@ -866,6 +888,7 @@ func (r *AssetRepository) AttachImagesToAsset(ctx context.Context, assetID strin
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -902,13 +925,19 @@ func (r *AssetRepository) GetAssetImages(ctx context.Context, assetID string) ([
 	return mapper.ToDomainAssetImages(assetImages), nil
 }
 
-// DetachImageFromAsset removes asset_images junction (does NOT delete the image itself)
-func (r *AssetRepository) DetachImageFromAsset(ctx context.Context, assetImageID string) error {
-	err := r.db.WithContext(ctx).Delete(&model.AssetImage{}, "id = ?", assetImageID).Error
+// DetachImageFromAsset removes asset_images junction (does NOT delete the image itself) and returns the detached image ID
+func (r *AssetRepository) DetachImageFromAsset(ctx context.Context, assetImageID string) (string, error) {
+	var imageIDs []string
+	err := r.db.WithContext(ctx).
+		Raw(`DELETE FROM asset_images WHERE id = ? RETURNING image_id`, assetImageID).
+		Scan(&imageIDs).Error
 	if err != nil {
-		return domain.ErrInternal(err)
+		return "", domain.ErrInternal(err)
 	}
-	return nil
+	if len(imageIDs) == 0 {
+		return "", domain.ErrNotFound("asset image")
+	}
+	return imageIDs[0], nil
 }
 
 // DetachAllImagesFromAsset removes all asset_images junctions for an asset
@@ -929,6 +958,7 @@ func (r *AssetRepository) UpdateAssetImagePrimary(ctx context.Context, assetID s
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -941,11 +971,16 @@ func (r *AssetRepository) UpdateAssetImagePrimary(ctx context.Context, assetID s
 	}
 
 	// Set the specified asset_image as primary
-	if err := tx.Model(&model.AssetImage{}).
-		Where("id = ?", assetImageID).
-		Update("is_primary", true).Error; err != nil {
+	res := tx.Model(&model.AssetImage{}).
+		Where("id = ? AND asset_id = ?", assetImageID, assetID).
+		Update("is_primary", true)
+	if res.Error != nil {
 		tx.Rollback()
-		return domain.ErrInternal(err)
+		return domain.ErrInternal(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		tx.Rollback()
+		return domain.ErrNotFound("asset image")
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -964,4 +999,28 @@ func (r *AssetRepository) DeleteUnusedImages(ctx context.Context) error {
 		return domain.ErrInternal(err)
 	}
 	return nil
+}
+
+// DeleteUnusedImagesByIDs deletes only the given candidate images that are no longer attached to
+// any asset, leaving other unattached images (e.g. templates for bulk create) untouched.
+// Returns the deleted images (ID and public ID) so their storage files can be removed too.
+func (r *AssetRepository) DeleteUnusedImagesByIDs(ctx context.Context, imageIDs []string) ([]domain.Image, error) {
+	deleted := []domain.Image{}
+	if len(imageIDs) == 0 {
+		return deleted, nil
+	}
+	var rows []struct {
+		ID       string
+		PublicID *string
+	}
+	err := r.db.WithContext(ctx).
+		Raw(`DELETE FROM images WHERE id IN ? AND NOT EXISTS (SELECT 1 FROM asset_images ai WHERE ai.image_id = images.id) RETURNING id, public_id`, imageIDs).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, domain.ErrInternal(err)
+	}
+	for _, row := range rows {
+		deleted = append(deleted, domain.Image{ID: row.ID, PublicID: row.PublicID})
+	}
+	return deleted, nil
 }

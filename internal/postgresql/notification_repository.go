@@ -70,25 +70,21 @@ func (r *NotificationRepository) applyNotificationSorts(db *gorm.DB, sort *domai
 		return db.Order("n.created_at DESC")
 	}
 
-	order := "DESC"
-	if sort.Order == domain.SortOrderAsc {
-		order = "ASC"
-	}
+	return db.Order(fmt.Sprintf("%s %s", r.notificationSortExpr(sort, langCode), sortDirection(sort.Order)))
+}
 
+func (r *NotificationRepository) notificationSortExpr(sort *domain.NotificationSortOptions, langCode string) string {
 	if sort.Field == domain.NotificationSortByTitle || sort.Field == domain.NotificationSortByMessage {
 		// Use subquery for sorting by translation; column comes from a fixed set.
 		column := "title"
 		if sort.Field == domain.NotificationSortByMessage {
 			column = "message"
 		}
-		subquery := fmt.Sprintf("(SELECT %s FROM notification_translations WHERE notification_id = n.id AND lang_code = '%s' LIMIT 1)", column, safeLangCode(langCode))
-		return db.Order(fmt.Sprintf("%s %s", subquery, order))
+		return fmt.Sprintf("(SELECT %s FROM notification_translations WHERE notification_id = n.id AND lang_code = '%s' LIMIT 1)", column, safeLangCode(langCode))
 	}
 
 	// Map camelCase sort field to snake_case database column
-	columnName := mapper.MapNotificationSortFieldToColumn(sort.Field)
-	orderClause := columnName
-	return db.Order(fmt.Sprintf("%s %s", orderClause, order))
+	return mapper.MapNotificationSortFieldToColumn(sort.Field)
 }
 
 // *===========================MUTATION===========================*
@@ -100,6 +96,7 @@ func (r *NotificationRepository) CreateNotification(ctx context.Context, payload
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -155,6 +152,7 @@ func (r *NotificationRepository) BulkCreateNotifications(ctx context.Context, no
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -209,6 +207,7 @@ func (r *NotificationRepository) UpdateNotification(ctx context.Context, notific
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -272,6 +271,7 @@ func (r *NotificationRepository) DeleteNotification(ctx context.Context, notific
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -282,9 +282,12 @@ func (r *NotificationRepository) DeleteNotification(ctx context.Context, notific
 	}
 
 	// Delete notification
-	if err := tx.Delete(&model.Notification{}, "id = ?", notificationId).Error; err != nil {
+	if res := tx.Delete(&model.Notification{}, "id = ?", notificationId); res.Error != nil {
 		tx.Rollback()
-		return domain.ErrInternal(err)
+		return domain.ErrInternal(res.Error)
+	} else if res.RowsAffected == 0 {
+		tx.Rollback()
+		return domain.ErrNotFound("notification")
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -328,6 +331,7 @@ func (r *NotificationRepository) BulkDeleteNotifications(ctx context.Context, no
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -395,20 +399,26 @@ func (r *NotificationRepository) GetNotificationsCursor(ctx context.Context, par
 	// Apply filters
 	db = r.applyNotificationFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyNotificationSorts(db, params.Sort, langCode)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("n.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("n.id DESC")
+		sortExpr, dir = r.notificationSortExpr(params.Sort, langCode), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("n.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("n.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "notifications n", "n.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.Notification{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)

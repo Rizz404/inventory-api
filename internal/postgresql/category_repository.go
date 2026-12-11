@@ -47,21 +47,17 @@ func (r *CategoryRepository) applyCategorySorts(db *gorm.DB, sort *domain.Catego
 		return db.Order("created_at DESC")
 	}
 
-	order := "DESC"
-	if sort.Order == domain.SortOrderAsc {
-		order = "ASC"
-	}
+	return db.Order(fmt.Sprintf("%s %s", r.categorySortExpr(sort, langCode), sortDirection(sort.Order)))
+}
 
+func (r *CategoryRepository) categorySortExpr(sort *domain.CategorySortOptions, langCode string) string {
 	if sort.Field == domain.CategorySortByCategoryName {
 		// Use subquery for sorting by translation
-		subquery := fmt.Sprintf("(SELECT category_name FROM category_translations WHERE category_id = categories.id AND lang_code = '%s' LIMIT 1)", safeLangCode(langCode))
-		return db.Order(fmt.Sprintf("%s %s", subquery, order))
+		return fmt.Sprintf("(SELECT category_name FROM category_translations WHERE category_id = categories.id AND lang_code = '%s' LIMIT 1)", safeLangCode(langCode))
 	}
 
 	// Map camelCase sort field to snake_case database column
-	columnName := mapper.MapCategorySortFieldToColumn(sort.Field)
-	orderClause := columnName
-	return db.Order(fmt.Sprintf("%s %s", orderClause, order))
+	return mapper.MapCategorySortFieldToColumn(sort.Field)
 }
 
 // *===========================MUTATION===========================*
@@ -73,6 +69,7 @@ func (r *CategoryRepository) CreateCategory(ctx context.Context, payload *domain
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -129,6 +126,7 @@ func (r *CategoryRepository) BulkCreateCategories(ctx context.Context, categorie
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -181,6 +179,7 @@ func (r *CategoryRepository) UpdateCategory(ctx context.Context, categoryId stri
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -210,6 +209,10 @@ func (r *CategoryRepository) UpdateCategory(ctx context.Context, categoryId stri
 
 				// If no rows affected, create new translation
 				if result.RowsAffected == 0 {
+					if translationPayload.CategoryName == nil {
+						tx.Rollback()
+						return domain.Category{}, domain.ErrBadRequest("categoryName is required for new translation " + translationPayload.LangCode)
+					}
 					newTranslation := model.CategoryTranslation{
 						LangCode:     translationPayload.LangCode,
 						CategoryName: *translationPayload.CategoryName,
@@ -255,6 +258,7 @@ func (r *CategoryRepository) DeleteCategory(ctx context.Context, categoryId stri
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -265,9 +269,12 @@ func (r *CategoryRepository) DeleteCategory(ctx context.Context, categoryId stri
 	}
 
 	// Delete category
-	if err := tx.Delete(&model.Category{}, "id = ?", categoryId).Error; err != nil {
+	if res := tx.Delete(&model.Category{}, "id = ?", categoryId); res.Error != nil {
 		tx.Rollback()
-		return domain.ErrInternal(err)
+		return domain.ErrInternal(res.Error)
+	} else if res.RowsAffected == 0 {
+		tx.Rollback()
+		return domain.ErrNotFound("category")
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -311,6 +318,7 @@ func (r *CategoryRepository) BulkDeleteCategories(ctx context.Context, categoryI
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -346,6 +354,7 @@ func (r *CategoryRepository) AddCategoryTranslations(ctx context.Context, catego
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -455,20 +464,26 @@ func (r *CategoryRepository) GetCategoriesCursor(ctx context.Context, params dom
 	// Apply filters
 	db = r.applyCategoryFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyCategorySorts(db, params.Sort, langCode)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("id DESC")
+		sortExpr, dir = r.categorySortExpr(params.Sort, langCode), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "categories", "id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.Category{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -659,12 +674,20 @@ func (r *CategoryRepository) GetCategoryStatistics(ctx context.Context) (domain.
 	stats.Summary.MaxDepthLevel = maxDepth
 
 	// Get earliest and latest creation dates
-	var earliestDate, latestDate time.Time
-	if err := r.db.WithContext(ctx).Model(&model.Category{}).Select("MIN(created_at)").Scan(&earliestDate).Error; err != nil {
+	// NULL on empty tables, so scan into pointers and keep zero time
+	var earliestPtr, latestPtr *time.Time
+	if err := r.db.WithContext(ctx).Model(&model.Category{}).Select("MIN(created_at)").Row().Scan(&earliestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
 	}
-	if err := r.db.WithContext(ctx).Model(&model.Category{}).Select("MAX(created_at)").Scan(&latestDate).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.Category{}).Select("MAX(created_at)").Row().Scan(&latestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
+	}
+	var earliestDate, latestDate time.Time
+	if earliestPtr != nil {
+		earliestDate = *earliestPtr
+	}
+	if latestPtr != nil {
+		latestDate = *latestPtr
 	}
 
 	stats.Summary.EarliestCreationDate = earliestDate

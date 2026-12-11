@@ -416,8 +416,9 @@ func MapIssueReportSortFieldToColumn(field domain.IssueReportSortField) string {
 		domain.IssueReportSortByReportedDate: "reported_date",
 		domain.IssueReportSortByPriority:     "priority",
 		domain.IssueReportSortByStatus:       "status",
-		domain.IssueReportSortByCreatedAt:    "created_at",
-		domain.IssueReportSortByUpdatedAt:    "updated_at",
+		// issue_reports has no created_at/updated_at; reported_date is the creation timestamp
+		domain.IssueReportSortByCreatedAt: "reported_date",
+		domain.IssueReportSortByUpdatedAt: "reported_date",
 	}
 
 	if column, exists := columnMap[field]; exists {

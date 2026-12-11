@@ -89,11 +89,27 @@ func (r *AssetMovementRepository) CreateAssetMovement(ctx context.Context, paylo
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
 	// Create asset movement
 	modelMovement := mapper.ToModelAssetMovementForCreate(payload)
+
+	// * Lock the asset and record "from" from its current state so concurrent moves stay consistent
+	var currentAsset model.Asset
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id", "location_id", "assigned_to").
+		First(&currentAsset, "id = ?", modelMovement.AssetID.String()).Error; err != nil {
+		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.AssetMovement{}, domain.ErrNotFound("asset")
+		}
+		return domain.AssetMovement{}, domain.ErrInternal(err)
+	}
+	modelMovement.FromLocationID = currentAsset.LocationID
+	modelMovement.FromUserID = currentAsset.AssignedTo
+
 	if err := tx.Create(&modelMovement).Error; err != nil {
 		tx.Rollback()
 		return domain.AssetMovement{}, err
@@ -159,8 +175,43 @@ func (r *AssetMovementRepository) BulkCreateAssetMovements(ctx context.Context, 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
+
+	// * Lock affected assets (sorted to avoid deadlocks) and derive each "from" from the running asset state
+	assetIDs := make([]string, 0, len(models))
+	for _, m := range models {
+		assetIDs = append(assetIDs, m.AssetID.String())
+	}
+	var lockedAssets []model.Asset
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id", "location_id", "assigned_to").
+		Where("id IN ?", assetIDs).
+		Order("id").
+		Find(&lockedAssets).Error; err != nil {
+		tx.Rollback()
+		return nil, domain.ErrInternal(err)
+	}
+	assetState := make(map[string]*model.Asset, len(lockedAssets))
+	for i := range lockedAssets {
+		assetState[lockedAssets[i].ID.String()] = &lockedAssets[i]
+	}
+	for _, m := range models {
+		a, ok := assetState[m.AssetID.String()]
+		if !ok {
+			tx.Rollback()
+			return nil, domain.ErrNotFound("asset")
+		}
+		m.FromLocationID = a.LocationID
+		m.FromUserID = a.AssignedTo
+		if m.ToLocationID != nil {
+			a.LocationID = m.ToLocationID
+		}
+		if m.ToUserID != nil {
+			a.AssignedTo = m.ToUserID
+		}
+	}
 
 	if err := tx.
 		Omit(clause.Associations).
@@ -229,6 +280,7 @@ func (r *AssetMovementRepository) UpdateAssetMovement(ctx context.Context, movem
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
@@ -273,13 +325,24 @@ func (r *AssetMovementRepository) UpdateAssetMovement(ctx context.Context, movem
 		}
 	}
 
-	// * Update asset location/user if destination changed
+	// * Update asset location/user if destination changed, only when this is the asset's latest movement
 	assetUpdates := make(map[string]interface{})
 	if payload.ToLocationID != nil {
-		assetUpdates["location_id"] = *payload.ToLocationID
+		assetUpdates["location_id"] = nullableID(*payload.ToLocationID)
 	}
 	if payload.ToUserID != nil {
-		assetUpdates["assigned_to_id"] = *payload.ToUserID
+		assetUpdates["assigned_to"] = nullableID(*payload.ToUserID)
+	}
+
+	if len(assetUpdates) > 0 {
+		isLatest, err := r.isLatestMovement(tx, existingMovement.AssetID.String(), movementId)
+		if err != nil {
+			tx.Rollback()
+			return domain.AssetMovement{}, domain.ErrInternal(err)
+		}
+		if !isLatest {
+			assetUpdates = nil
+		}
 	}
 
 	if len(assetUpdates) > 0 {
@@ -306,24 +369,22 @@ func (r *AssetMovementRepository) DeleteAssetMovement(ctx context.Context, movem
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
-	// Delete translations first (foreign key constraint)
-	if err := tx.Where("movement_id = ?", movementId).Delete(&model.AssetMovementTranslation{}).Error; err != nil {
+	var movement model.AssetMovement
+	if err := tx.Where("id = ?", movementId).First(&movement).Error; err != nil {
 		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.ErrNotFound("asset movement")
+		}
 		return domain.ErrInternal(err)
 	}
 
-	// Delete asset movement
-	result := tx.Where("id = ?", movementId).Delete(&model.AssetMovement{})
-	if result.Error != nil {
+	if err := r.revertAndDeleteMovement(tx, &movement); err != nil {
 		tx.Rollback()
-		return domain.ErrInternal(result.Error)
-	}
-	if result.RowsAffected == 0 {
-		tx.Rollback()
-		return domain.ErrNotFound("asset movement")
+		return domain.ErrInternal(err)
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -366,27 +427,89 @@ func (r *AssetMovementRepository) BulkDeleteAssetMovements(ctx context.Context, 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
-	// Delete translations first (foreign key constraint)
-	if err := tx.Delete(&model.AssetMovementTranslation{}, "movement_id IN ?", existingIds).Error; err != nil {
+	// Newest first, so deleting a chain of latest movements reverts the asset step by step
+	var toDelete []model.AssetMovement
+	if err := tx.Where("id IN ?", existingIds).Order("movement_date DESC, id DESC").Find(&toDelete).Error; err != nil {
 		tx.Rollback()
 		return result, domain.ErrInternal(err)
 	}
-
-	// Delete asset movements
-	if err := tx.Delete(&model.AssetMovement{}, "id IN ?", existingIds).Error; err != nil {
-		tx.Rollback()
-		return result, domain.ErrInternal(err)
+	deletedIds := make([]string, 0, len(toDelete))
+	for i := range toDelete {
+		if err := r.revertAndDeleteMovement(tx, &toDelete[i]); err != nil {
+			tx.Rollback()
+			return result, domain.ErrInternal(err)
+		}
+		deletedIds = append(deletedIds, toDelete[i].ID.String())
 	}
 
 	if err := tx.Commit().Error; err != nil {
 		return result, domain.ErrInternal(err)
 	}
 
-	result.DeletedIDS = existingIds
+	result.DeletedIDS = deletedIds
 	return result, nil
+}
+
+// isLatestMovement locks the asset row and reports whether movementId is its newest movement
+// (by movement_date, then id).
+func (r *AssetMovementRepository) isLatestMovement(tx *gorm.DB, assetId, movementId string) (bool, error) {
+	var locked model.Asset
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&locked, "id = ?", assetId).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	var latestId string
+	if err := tx.Table("asset_movements").
+		Select("id").
+		Where("asset_id = ?", assetId).
+		Order("movement_date DESC, id DESC").
+		Limit(1).
+		Scan(&latestId).Error; err != nil {
+		return false, err
+	}
+	return latestId == movementId, nil
+}
+
+// revertAndDeleteMovement deletes a movement; if it was the asset's latest, the fields it moved
+// (non-null to_*) are restored to its from_* values.
+func (r *AssetMovementRepository) revertAndDeleteMovement(tx *gorm.DB, m *model.AssetMovement) error {
+	isLatest, err := r.isLatestMovement(tx, m.AssetID.String(), m.ID.String())
+	if err != nil {
+		return err
+	}
+	if isLatest {
+		revert := map[string]any{}
+		if m.ToLocationID != nil {
+			revert["location_id"] = m.FromLocationID
+		}
+		if m.ToUserID != nil {
+			revert["assigned_to"] = m.FromUserID
+		}
+		if len(revert) > 0 {
+			if err := tx.Table("assets").Where("id = ?", m.AssetID.String()).Updates(revert).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	if err := tx.Where("movement_id = ?", m.ID.String()).Delete(&model.AssetMovementTranslation{}).Error; err != nil {
+		return err
+	}
+	return tx.Where("id = ?", m.ID.String()).Delete(&model.AssetMovement{}).Error
+}
+
+// nullableID maps "" (clear) to NULL for nullable FK columns.
+func nullableID(id string) any {
+	if id == "" {
+		return nil
+	}
+	return id
 }
 
 // *===========================QUERY===========================*
@@ -465,20 +588,26 @@ func (r *AssetMovementRepository) GetAssetMovementsCursor(ctx context.Context, p
 	// Apply filters
 	db = r.applyAssetMovementFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyAssetMovementSorts(db, params.Sort)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("am.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("am.id DESC")
+		sortExpr, dir = mapper.MapAssetMovementSortFieldToColumn(params.Sort.Field), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("am.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("am.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "asset_movements am", "am.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.AssetMovement{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -588,7 +717,7 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 	// Get total asset movement count
 	var totalCount int64
 	if err := r.db.WithContext(ctx).Table("asset_movements").Count(&totalCount).Error; err != nil {
-		return stats, err
+		return stats, domain.ErrInternal(err)
 	}
 	stats.Total.Count = int(totalCount)
 
@@ -607,7 +736,7 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 		Order("movement_count DESC").
 		Limit(10).
 		Find(&assetStats).Error; err != nil {
-		return stats, err
+		return stats, domain.ErrInternal(err)
 	}
 
 	stats.ByAsset = make([]domain.AssetMovementByAssetStats, len(assetStats))
@@ -653,7 +782,7 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 		ORDER BY (COALESCE(incoming.count, 0) + COALESCE(outgoing.count, 0)) DESC
 		LIMIT 10
 	`).Find(&locationStats).Error; err != nil {
-		return stats, err
+		return stats, domain.ErrInternal(err)
 	}
 
 	stats.ByLocation = make([]domain.AssetMovementByLocationStats, len(locationStats))
@@ -682,7 +811,7 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 		Order("movement_count DESC").
 		Limit(10).
 		Find(&userStats).Error; err != nil {
-		return stats, err
+		return stats, domain.ErrInternal(err)
 	}
 
 	stats.ByUser = make([]domain.AssetMovementByUserStats, len(userStats))
@@ -704,29 +833,39 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 	}
 
 	// Location to Location
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("from_location_id IS NOT NULL AND to_location_id IS NOT NULL").
-		Count(&typeStats.LocationToLocation)
+		Count(&typeStats.LocationToLocation).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 
 	// Location to User
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("from_location_id IS NOT NULL AND to_user_id IS NOT NULL").
-		Count(&typeStats.LocationToUser)
+		Count(&typeStats.LocationToUser).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 
 	// User to Location
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("from_user_id IS NOT NULL AND to_location_id IS NOT NULL").
-		Count(&typeStats.UserToLocation)
+		Count(&typeStats.UserToLocation).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 
 	// User to User
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("from_user_id IS NOT NULL AND to_user_id IS NOT NULL").
-		Count(&typeStats.UserToUser)
+		Count(&typeStats.UserToUser).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 
 	// New Asset (no from location or user)
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("from_location_id IS NULL AND from_user_id IS NULL").
-		Count(&typeStats.NewAsset)
+		Count(&typeStats.NewAsset).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 
 	stats.ByMovementType = domain.AssetMovementTypeStatistics{
 		LocationToLocation: int(typeStats.LocationToLocation),
@@ -769,7 +908,7 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 		ORDER BY am.movement_date DESC
 		LIMIT 10
 	`).Find(&recentMovements).Error; err != nil {
-		return stats, err
+		return stats, domain.ErrInternal(err)
 	}
 
 	stats.RecentMovements = make([]domain.AssetMovementRecentStats, len(recentMovements))
@@ -813,7 +952,7 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 		GROUP BY DATE(movement_date)
 		ORDER BY date DESC
 	`).Find(&movementTrends).Error; err != nil {
-		return stats, err
+		return stats, domain.ErrInternal(err)
 	}
 
 	stats.MovementTrends = make([]domain.AssetMovementTrend, len(movementTrends))
@@ -829,23 +968,29 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 
 	// Get movements today
 	var movementsToday int64
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("DATE(movement_date) = CURRENT_DATE").
-		Count(&movementsToday)
+		Count(&movementsToday).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 	stats.Summary.MovementsToday = int(movementsToday)
 
 	// Get movements this week
 	var movementsThisWeek int64
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("movement_date >= DATE_TRUNC('week', CURRENT_DATE)").
-		Count(&movementsThisWeek)
+		Count(&movementsThisWeek).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 	stats.Summary.MovementsThisWeek = int(movementsThisWeek)
 
 	// Get movements this month
 	var movementsThisMonth int64
-	r.db.WithContext(ctx).Table("asset_movements").
+	if err := r.db.WithContext(ctx).Table("asset_movements").
 		Where("movement_date >= DATE_TRUNC('month', CURRENT_DATE)").
-		Count(&movementsThisMonth)
+		Count(&movementsThisMonth).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 	stats.Summary.MovementsThisMonth = int(movementsThisMonth)
 
 	// Get most active asset, location, user
@@ -861,9 +1006,15 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 
 	// Get unique counts
 	var uniqueAssets, uniqueLocations, uniqueUsers int64
-	r.db.WithContext(ctx).Table("asset_movements").Select("COUNT(DISTINCT asset_id)").Row().Scan(&uniqueAssets)
-	r.db.WithContext(ctx).Raw("SELECT COUNT(DISTINCT location_id) FROM (SELECT from_location_id as location_id FROM asset_movements WHERE from_location_id IS NOT NULL UNION SELECT to_location_id as location_id FROM asset_movements WHERE to_location_id IS NOT NULL) t").Row().Scan(&uniqueLocations)
-	r.db.WithContext(ctx).Raw("SELECT COUNT(DISTINCT user_id) FROM (SELECT from_user_id as user_id FROM asset_movements WHERE from_user_id IS NOT NULL UNION SELECT to_user_id as user_id FROM asset_movements WHERE to_user_id IS NOT NULL UNION SELECT moved_by as user_id FROM asset_movements) t").Row().Scan(&uniqueUsers)
+	if err := r.db.WithContext(ctx).Table("asset_movements").Select("COUNT(DISTINCT asset_id)").Row().Scan(&uniqueAssets); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
+	if err := r.db.WithContext(ctx).Raw("SELECT COUNT(DISTINCT location_id) FROM (SELECT from_location_id as location_id FROM asset_movements WHERE from_location_id IS NOT NULL UNION SELECT to_location_id as location_id FROM asset_movements WHERE to_location_id IS NOT NULL) t").Row().Scan(&uniqueLocations); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
+	if err := r.db.WithContext(ctx).Raw("SELECT COUNT(DISTINCT user_id) FROM (SELECT from_user_id as user_id FROM asset_movements WHERE from_user_id IS NOT NULL UNION SELECT to_user_id as user_id FROM asset_movements WHERE to_user_id IS NOT NULL UNION SELECT moved_by as user_id FROM asset_movements) t").Row().Scan(&uniqueUsers); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 
 	stats.Summary.UniqueAssetsWithMovements = int(uniqueAssets)
 	stats.Summary.UniqueLocationsInvolved = int(uniqueLocations)
@@ -871,8 +1022,12 @@ func (r *AssetMovementRepository) GetAssetMovementStatistics(ctx context.Context
 
 	// Get earliest and latest movement dates
 	var earliestDate, latestDate *time.Time
-	r.db.WithContext(ctx).Table("asset_movements").Select("MIN(movement_date)").Row().Scan(&earliestDate)
-	r.db.WithContext(ctx).Table("asset_movements").Select("MAX(movement_date)").Row().Scan(&latestDate)
+	if err := r.db.WithContext(ctx).Table("asset_movements").Select("MIN(movement_date)").Row().Scan(&earliestDate); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
+	if err := r.db.WithContext(ctx).Table("asset_movements").Select("MAX(movement_date)").Row().Scan(&latestDate); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 
 	if earliestDate != nil {
 		stats.Summary.EarliestMovementDate = *earliestDate
@@ -924,8 +1079,12 @@ func (r *AssetMovementRepository) GetAssetMovementsForExport(ctx context.Context
 	db = r.applyAssetMovementFilters(db, params.Filters)
 	db = r.applyAssetMovementSorts(db, params.Sort)
 
-	if err := db.Find(&movements).Error; err != nil {
+	// Export is capped at MaxExportRows; one extra row detects overflow
+	if err := db.Limit(MaxExportRows + 1).Find(&movements).Error; err != nil {
 		return nil, domain.ErrInternal(err)
+	}
+	if err := checkExportRows(len(movements)); err != nil {
+		return nil, err
 	}
 
 	return mapper.ToDomainAssetMovements(movements), nil

@@ -75,6 +75,7 @@ func (r *MaintenanceRecordRepository) CreateRecord(ctx context.Context, payload 
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
@@ -126,6 +127,7 @@ func (r *MaintenanceRecordRepository) BulkCreateMaintenanceRecords(ctx context.C
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -185,6 +187,7 @@ func (r *MaintenanceRecordRepository) UpdateRecord(ctx context.Context, recordId
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
@@ -199,23 +202,42 @@ func (r *MaintenanceRecordRepository) UpdateRecord(ctx context.Context, recordId
 
 	// Update translations if provided
 	if len(payload.Translations) > 0 {
-		// Delete existing translations
-		if err := tx.Where("record_id = ?", recordId).Delete(&model.MaintenanceRecordTranslation{}).Error; err != nil {
-			tx.Rollback()
-			return domain.MaintenanceRecord{}, domain.ErrInternal(err)
-		}
-
-		// Create new translations
+		// Upsert per language; languages not in the payload are kept
 		for _, translationPayload := range payload.Translations {
-			translation := domain.MaintenanceRecordTranslation{
-				LangCode: translationPayload.LangCode,
-				Title:    *translationPayload.Title,
-				Notes:    translationPayload.Notes,
+			translationUpdates := map[string]any{}
+			if translationPayload.Title != nil {
+				translationUpdates["title"] = *translationPayload.Title
 			}
-			modelTranslation := mapper.ToModelMaintenanceRecordTranslationForCreate(recordId, &translation)
-			if err := tx.Create(&modelTranslation).Error; err != nil {
+			if translationPayload.Notes != nil {
+				translationUpdates["notes"] = translationPayload.Notes
+			}
+			if len(translationUpdates) == 0 {
+				continue
+			}
+
+			result := tx.Model(&model.MaintenanceRecordTranslation{}).
+				Where("record_id = ? AND lang_code = ?", recordId, translationPayload.LangCode).
+				Updates(translationUpdates)
+			if result.Error != nil {
 				tx.Rollback()
-				return domain.MaintenanceRecord{}, domain.ErrInternal(err)
+				return domain.MaintenanceRecord{}, domain.ErrInternal(result.Error)
+			}
+
+			if result.RowsAffected == 0 {
+				if translationPayload.Title == nil {
+					tx.Rollback()
+					return domain.MaintenanceRecord{}, domain.ErrBadRequest("title is required for new translation " + translationPayload.LangCode)
+				}
+				translation := domain.MaintenanceRecordTranslation{
+					LangCode: translationPayload.LangCode,
+					Title:    *translationPayload.Title,
+					Notes:    translationPayload.Notes,
+				}
+				modelTranslation := mapper.ToModelMaintenanceRecordTranslationForCreate(recordId, &translation)
+				if err := tx.Create(&modelTranslation).Error; err != nil {
+					tx.Rollback()
+					return domain.MaintenanceRecord{}, domain.ErrInternal(err)
+				}
 			}
 		}
 	}
@@ -234,6 +256,7 @@ func (r *MaintenanceRecordRepository) DeleteRecord(ctx context.Context, recordId
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
@@ -241,9 +264,12 @@ func (r *MaintenanceRecordRepository) DeleteRecord(ctx context.Context, recordId
 		tx.Rollback()
 		return domain.ErrInternal(err)
 	}
-	if err := tx.Delete(&model.MaintenanceRecord{}, "id = ?", recordId).Error; err != nil {
+	if res := tx.Delete(&model.MaintenanceRecord{}, "id = ?", recordId); res.Error != nil {
 		tx.Rollback()
-		return domain.ErrInternal(err)
+		return domain.ErrInternal(res.Error)
+	} else if res.RowsAffected == 0 {
+		tx.Rollback()
+		return domain.ErrNotFound("maintenance_record")
 	}
 	if err := tx.Commit().Error; err != nil {
 		return domain.ErrInternal(err)
@@ -285,6 +311,7 @@ func (r *MaintenanceRecordRepository) BulkDeleteRecords(ctx context.Context, rec
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -375,20 +402,26 @@ func (r *MaintenanceRecordRepository) GetRecordsCursor(ctx context.Context, para
 	// Apply filters
 	db = r.applyRecordFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyRecordSorts(db, params.Sort)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("maintenance_records.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("maintenance_records.id DESC")
+		sortExpr, dir = "maintenance_records."+mapper.MapMaintenanceRecordSortFieldToColumn(params.Sort.Field), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("maintenance_records.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("maintenance_records.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "maintenance_records", "maintenance_records.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.MaintenanceRecord{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -656,11 +689,17 @@ func (r *MaintenanceRecordRepository) GetMaintenanceRecordStatistics(ctx context
 	}
 
 	// Date ranges and averages
+	var earliestPtr, latestPtr *time.Time
+	if err := r.db.WithContext(ctx).Model(&model.MaintenanceRecord{}).Select("MIN(created_at), MAX(created_at)").Row().Scan(&earliestPtr, &latestPtr); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 	var earliest, latest time.Time
-	if err := r.db.WithContext(ctx).Model(&model.MaintenanceRecord{}).Select("MIN(created_at)").Scan(&earliest).Error; err == nil {
+	if earliestPtr != nil {
+		earliest = *earliestPtr
 		stats.Summary.EarliestRecordDate = earliest.Format("2006-01-02")
 	}
-	if err := r.db.WithContext(ctx).Model(&model.MaintenanceRecord{}).Select("MAX(created_at)").Scan(&latest).Error; err == nil {
+	if latestPtr != nil {
+		latest = *latestPtr
 		stats.Summary.LatestRecordDate = latest.Format("2006-01-02")
 	}
 	if !earliest.IsZero() && !latest.IsZero() {
@@ -719,9 +758,12 @@ func (r *MaintenanceRecordRepository) GetMaintenanceRecordsForExport(ctx context
 	// Apply sorting
 	db = r.applyRecordSorts(db, params.Sort)
 
-	// No pagination for export - get all matching maintenance records
-	if err := db.Find(&records).Error; err != nil {
+	// Export is capped at MaxExportRows; one extra row detects overflow
+	if err := db.Limit(MaxExportRows + 1).Find(&records).Error; err != nil {
 		return nil, domain.ErrInternal(err)
+	}
+	if err := checkExportRows(len(records)); err != nil {
+		return nil, err
 	}
 
 	return mapper.ToDomainMaintenanceRecords(records), nil
@@ -740,6 +782,7 @@ func (r *MaintenanceRecordRepository) AddMaintenanceRecordTranslations(ctx conte
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 

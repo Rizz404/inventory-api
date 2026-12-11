@@ -54,21 +54,17 @@ func (r *LocationRepository) applyLocationSorts(db *gorm.DB, sort *domain.Locati
 		return db.Order("l.created_at DESC")
 	}
 
-	order := "DESC"
-	if sort.Order == domain.SortOrderAsc {
-		order = "ASC"
-	}
+	return db.Order(fmt.Sprintf("%s %s", r.locationSortExpr(sort, langCode), sortDirection(sort.Order)))
+}
 
+func (r *LocationRepository) locationSortExpr(sort *domain.LocationSortOptions, langCode string) string {
 	if sort.Field == domain.LocationSortByLocationName {
 		// Use subquery for sorting by translation
-		subquery := fmt.Sprintf("(SELECT location_name FROM location_translations WHERE location_id = l.id AND lang_code = '%s' LIMIT 1)", safeLangCode(langCode))
-		return db.Order(fmt.Sprintf("%s %s", subquery, order))
+		return fmt.Sprintf("(SELECT location_name FROM location_translations WHERE location_id = l.id AND lang_code = '%s' LIMIT 1)", safeLangCode(langCode))
 	}
 
 	// Map camelCase sort field to snake_case database column
-	columnName := mapper.MapLocationSortFieldToColumn(sort.Field)
-	orderClause := columnName
-	return db.Order(fmt.Sprintf("%s %s", orderClause, order))
+	return mapper.MapLocationSortFieldToColumn(sort.Field)
 }
 
 // *===========================MUTATION===========================*
@@ -80,6 +76,7 @@ func (r *LocationRepository) CreateLocation(ctx context.Context, payload *domain
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -134,6 +131,7 @@ func (r *LocationRepository) BulkCreateLocations(ctx context.Context, locations 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -185,6 +183,7 @@ func (r *LocationRepository) UpdateLocation(ctx context.Context, locationId stri
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -214,6 +213,10 @@ func (r *LocationRepository) UpdateLocation(ctx context.Context, locationId stri
 
 				// If no rows affected, create new translation
 				if result.RowsAffected == 0 {
+					if translationPayload.LocationName == nil {
+						tx.Rollback()
+						return domain.Location{}, domain.ErrBadRequest("locationName is required for new translation " + translationPayload.LangCode)
+					}
 					newTranslation := model.LocationTranslation{
 						LangCode:     translationPayload.LangCode,
 						LocationName: *translationPayload.LocationName,
@@ -258,6 +261,7 @@ func (r *LocationRepository) DeleteLocation(ctx context.Context, locationId stri
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -268,9 +272,12 @@ func (r *LocationRepository) DeleteLocation(ctx context.Context, locationId stri
 	}
 
 	// Delete location
-	if err := tx.Delete(&model.Location{}, "id = ?", locationId).Error; err != nil {
+	if res := tx.Delete(&model.Location{}, "id = ?", locationId); res.Error != nil {
 		tx.Rollback()
-		return domain.ErrInternal(err)
+		return domain.ErrInternal(res.Error)
+	} else if res.RowsAffected == 0 {
+		tx.Rollback()
+		return domain.ErrNotFound("location")
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -314,6 +321,7 @@ func (r *LocationRepository) BulkDeleteLocations(ctx context.Context, locationId
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -381,20 +389,26 @@ func (r *LocationRepository) GetLocationsCursor(ctx context.Context, params doma
 	// Apply filters
 	db = r.applyLocationFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyLocationSorts(db, params.Sort, langCode)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("l.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("l.id DESC")
+		sortExpr, dir = r.locationSortExpr(params.Sort, langCode), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("l.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("l.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "locations l", "l.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.Location{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -662,12 +676,20 @@ func (r *LocationRepository) GetLocationStatistics(ctx context.Context) (domain.
 	stats.Summary.TotalFloors = int(totalFloors)
 
 	// Get earliest and latest creation dates
-	var earliestDate, latestDate time.Time
-	if err := r.db.WithContext(ctx).Model(&model.Location{}).Select("MIN(created_at)").Scan(&earliestDate).Error; err != nil {
+	// NULL on empty tables, so scan into pointers and keep zero time
+	var earliestPtr, latestPtr *time.Time
+	if err := r.db.WithContext(ctx).Model(&model.Location{}).Select("MIN(created_at)").Row().Scan(&earliestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
 	}
-	if err := r.db.WithContext(ctx).Model(&model.Location{}).Select("MAX(created_at)").Scan(&latestDate).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.Location{}).Select("MAX(created_at)").Row().Scan(&latestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
+	}
+	var earliestDate, latestDate time.Time
+	if earliestPtr != nil {
+		earliestDate = *earliestPtr
+	}
+	if latestPtr != nil {
+		latestDate = *latestPtr
 	}
 
 	stats.Summary.EarliestCreationDate = earliestDate
@@ -697,6 +719,7 @@ func (r *LocationRepository) AddLocationTranslations(ctx context.Context, locati
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 

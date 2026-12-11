@@ -87,6 +87,7 @@ func (r *UserRepository) BulkCreateUsers(ctx context.Context, users []domain.Use
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -156,9 +157,12 @@ func (r *UserRepository) UpdateLastLogin(ctx context.Context, userId string) err
 }
 
 func (r *UserRepository) DeleteUser(ctx context.Context, userId string) error {
-	err := r.db.WithContext(ctx).Delete(&model.User{}, "id = ?", userId).Error
-	if err != nil {
-		return domain.ErrInternal(err)
+	res := r.db.WithContext(ctx).Delete(&model.User{}, "id = ?", userId)
+	if res.Error != nil {
+		return domain.ErrInternal(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound("user")
 	}
 	return nil
 }
@@ -197,6 +201,7 @@ func (r *UserRepository) BulkDeleteUsers(ctx context.Context, userIds []string) 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -278,20 +283,26 @@ func (r *UserRepository) GetUsersCursor(ctx context.Context, params domain.UserP
 	// Apply filters
 	db = r.applyUserFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyUserSorts(db, params.Sort)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("u.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("u.id DESC")
+		sortExpr, dir = "u."+mapper.MapUserSortFieldToColumn(params.Sort.Field), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("u.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("u.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "users u", "u.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.User{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -481,12 +492,20 @@ func (r *UserRepository) GetUserStatistics(ctx context.Context) (domain.UserStat
 	}
 
 	// Get earliest and latest registration dates
-	var earliestDate, latestDate time.Time
-	if err := r.db.WithContext(ctx).Model(&model.User{}).Select("MIN(created_at)").Scan(&earliestDate).Error; err != nil {
+	// NULL on empty tables, so scan into pointers and keep zero time
+	var earliestPtr, latestPtr *time.Time
+	if err := r.db.WithContext(ctx).Model(&model.User{}).Select("MIN(created_at)").Row().Scan(&earliestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
 	}
-	if err := r.db.WithContext(ctx).Model(&model.User{}).Select("MAX(created_at)").Scan(&latestDate).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&model.User{}).Select("MAX(created_at)").Row().Scan(&latestPtr); err != nil {
 		return stats, domain.ErrInternal(err)
+	}
+	var earliestDate, latestDate time.Time
+	if earliestPtr != nil {
+		earliestDate = *earliestPtr
+	}
+	if latestPtr != nil {
+		latestDate = *latestPtr
 	}
 
 	stats.Summary.EarliestRegistrationDate = earliestDate
@@ -510,8 +529,7 @@ func (r *UserRepository) GetUsersForExport(ctx context.Context, params domain.Us
 
 	if params.SearchQuery != nil && *params.SearchQuery != "" {
 		searchPattern := "%" + *params.SearchQuery + "%"
-		db = db.Where("u.full_name ILIKE ? OR u.email ILIKE ? OR u.employee_id ILIKE ?",
-			searchPattern, searchPattern, searchPattern)
+		db = db.Where("u.name ILIKE ? OR u.full_name ILIKE ?", searchPattern, searchPattern)
 	}
 
 	// Apply filters
@@ -520,9 +538,12 @@ func (r *UserRepository) GetUsersForExport(ctx context.Context, params domain.Us
 	// Apply sorting
 	db = r.applyUserSorts(db, params.Sort)
 
-	// No pagination for export - get all matching users
-	if err := db.Find(&users).Error; err != nil {
+	// Export is capped at MaxExportRows; one extra row detects overflow
+	if err := db.Limit(MaxExportRows + 1).Find(&users).Error; err != nil {
 		return nil, domain.ErrInternal(err)
+	}
+	if err := checkExportRows(len(users)); err != nil {
+		return nil, err
 	}
 
 	// Convert to domain users
@@ -757,15 +778,29 @@ func (r *UserRepository) GetUserPersonalStatistics(ctx context.Context, userId s
 	healthScore -= stats.Assets.ByCondition.Poor * 10
 	// -15 points per Damaged condition asset
 	healthScore -= stats.Assets.ByCondition.Damaged * 15
-	// -10 points per open High priority issue
-	healthScore -= stats.IssueReports.ByPriority.High * 10
-	// -5 points per open Medium priority issue (only count open/in-progress)
-	openMediumIssues := 0
-	if stats.IssueReports.ByStatus.Open > 0 || stats.IssueReports.ByStatus.InProgress > 0 {
-		// Rough estimate, actual calculation would need more detailed query
-		openMediumIssues = stats.IssueReports.ByPriority.Medium / 2
+	// Only open/in-progress issues count against the score
+	var openPriorityCounts []struct {
+		Priority string
+		Count    int64
 	}
-	healthScore -= openMediumIssues * 5
+	if err := r.db.WithContext(ctx).
+		Model(&model.IssueReport{}).
+		Select("priority, COUNT(*) as count").
+		Where("reported_by = ? AND status IN ?", userId, []string{"Open", "In Progress"}).
+		Group("priority").
+		Scan(&openPriorityCounts).Error; err != nil {
+		return stats, domain.ErrInternal(err)
+	}
+	for _, pc := range openPriorityCounts {
+		switch pc.Priority {
+		case "Critical", "High":
+			// -10 points per open High/Critical priority issue
+			healthScore -= int(pc.Count) * 10
+		case "Medium":
+			// -5 points per open Medium priority issue
+			healthScore -= int(pc.Count) * 5
+		}
+	}
 
 	// Ensure health score is between 0-100
 	if healthScore < 0 {
