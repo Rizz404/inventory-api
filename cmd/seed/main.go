@@ -44,6 +44,12 @@ func main() {
 		return
 	}
 
+	// * Seeders create known/printed credentials; never run them against production by accident
+	if err := checkSeedAllowed(os.Getenv("ENVIRONMENT"), os.Getenv("SEED_ALLOW_PRODUCTION")); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+
 	// Validate seed type
 	validTypes := []string{"users", "categories", "locations", "assets", "movements", "issues", "schedules", "records", "primary", "all"}
 	if !contains(validTypes, *seedType) {
@@ -155,6 +161,7 @@ func initDatabase() (*gorm.DB, error) {
 		DSN: DSN,
 	}), &gorm.Config{
 		SkipDefaultTransaction: true,
+		TranslateError:         true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to open connection to the database: %v", err)
@@ -228,6 +235,13 @@ func initServices(db *gorm.DB) *Services {
 		MaintenanceSchedule: maintenanceScheduleService,
 		MaintenanceRecord:   maintenanceRecordService,
 	}
+}
+
+func checkSeedAllowed(environment, allowProduction string) error {
+	if strings.EqualFold(strings.TrimSpace(environment), "production") && allowProduction != "true" {
+		return fmt.Errorf("refusing to seed: ENVIRONMENT=production (set SEED_ALLOW_PRODUCTION=true to override)")
+	}
+	return nil
 }
 
 func contains(slice []string, item string) bool {
@@ -311,6 +325,8 @@ func showHelp() {
 	fmt.Println("Environment Variables Required:")
 	fmt.Println("  DSN - PostgreSQL database connection string")
 	fmt.Println("  CLOUDINARY_URL - Cloudinary URL (optional, for avatar uploads)")
+	fmt.Println("  SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD - admin credentials (optional; random password printed once if unset)")
+	fmt.Println("  SEED_ALLOW_PRODUCTION=true - required to seed when ENVIRONMENT=production")
 	fmt.Println()
 	fmt.Println("Note: Some seed types require existing data. Make sure to seed in the correct order:")
 	fmt.Println("1. users, categories, locations (can be seeded independently)")
