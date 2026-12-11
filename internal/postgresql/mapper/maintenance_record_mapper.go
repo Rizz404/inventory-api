@@ -416,16 +416,17 @@ func MaintenanceRecordStatisticsToResponse(stats *domain.MaintenanceRecordStatis
 
 func MapMaintenanceRecordSortFieldToColumn(field domain.MaintenanceRecordSortField) string {
 	columnMap := map[domain.MaintenanceRecordSortField]string{
-		domain.MaintenanceRecordSortByMaintenanceDate: "mr.maintenance_date",
-		domain.MaintenanceRecordSortByActualCost:      "mr.actual_cost",
-		domain.MaintenanceRecordSortByCreatedAt:       "mr.created_at",
-		domain.MaintenanceRecordSortByUpdatedAt:       "mr.updated_at",
+		domain.MaintenanceRecordSortByMaintenanceDate: "maintenance_date",
+		domain.MaintenanceRecordSortByActualCost:      "actual_cost",
+		domain.MaintenanceRecordSortByCreatedAt:       "created_at",
+		domain.MaintenanceRecordSortByUpdatedAt:       "updated_at",
 	}
 
+	// Unqualified: the repository prefixes the table name.
 	if column, exists := columnMap[field]; exists {
 		return column
 	}
-	return "mr.created_at"
+	return "created_at"
 }
 
 // *==================== Update Map conversions (Harus snake case karena untuk database) ====================

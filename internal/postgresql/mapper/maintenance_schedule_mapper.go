@@ -404,17 +404,18 @@ func MaintenanceScheduleStatisticsToResponse(stats *domain.MaintenanceScheduleSt
 
 func MapMaintenanceScheduleSortFieldToColumn(field domain.MaintenanceScheduleSortField) string {
 	columnMap := map[domain.MaintenanceScheduleSortField]string{
-		domain.MaintenanceScheduleSortByNextScheduledDate: "ms.next_scheduled_date",
-		domain.MaintenanceScheduleSortByMaintenanceType:   "ms.maintenance_type",
-		domain.MaintenanceScheduleSortByState:             "ms.state",
-		domain.MaintenanceScheduleSortByCreatedAt:         "ms.created_at",
-		domain.MaintenanceScheduleSortByUpdatedAt:         "ms.updated_at",
+		domain.MaintenanceScheduleSortByNextScheduledDate: "next_scheduled_date",
+		domain.MaintenanceScheduleSortByMaintenanceType:   "maintenance_type",
+		domain.MaintenanceScheduleSortByState:             "state",
+		domain.MaintenanceScheduleSortByCreatedAt:         "created_at",
+		domain.MaintenanceScheduleSortByUpdatedAt:         "updated_at",
 	}
 
+	// Unqualified: the repository prefixes the table name.
 	if column, exists := columnMap[field]; exists {
 		return column
 	}
-	return "ms.next_scheduled_date"
+	return "next_scheduled_date"
 }
 
 // *==================== Update Map conversions (Harus snake case karena untuk database) ====================

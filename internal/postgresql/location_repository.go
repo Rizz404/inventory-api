@@ -35,6 +35,20 @@ func (r *LocationRepository) applyLocationFilters(db *gorm.DB, filters *domain.L
 	return db
 }
 
+// applyLocationSearch matches code or any translated name. An id subquery keeps one row per
+// location and leaves the outer SELECT/ORDER BY free (no DISTINCT, no translation join).
+func (r *LocationRepository) applyLocationSearch(db *gorm.DB, search *string) *gorm.DB {
+	if search == nil || *search == "" {
+		return db
+	}
+	searchPattern := "%" + *search + "%"
+	subQuery := r.db.Table("locations sl").
+		Select("sl.id").
+		Joins("LEFT JOIN location_translations lt ON sl.id = lt.location_id").
+		Where("sl.location_code ILIKE ? OR lt.location_name ILIKE ?", searchPattern, searchPattern)
+	return db.Where("l.id IN (?)", subQuery)
+}
+
 func (r *LocationRepository) applyLocationSorts(db *gorm.DB, sort *domain.LocationSortOptions, langCode string) *gorm.DB {
 	if sort == nil || sort.Field == "" {
 		return db.Order("l.created_at DESC")
@@ -47,7 +61,7 @@ func (r *LocationRepository) applyLocationSorts(db *gorm.DB, sort *domain.Locati
 
 	if sort.Field == domain.LocationSortByLocationName {
 		// Use subquery for sorting by translation
-		subquery := fmt.Sprintf("(SELECT location_name FROM location_translations WHERE location_id = l.id AND lang_code = '%s' LIMIT 1)", langCode)
+		subquery := fmt.Sprintf("(SELECT location_name FROM location_translations WHERE location_id = l.id AND lang_code = '%s' LIMIT 1)", safeLangCode(langCode))
 		return db.Order(fmt.Sprintf("%s %s", subquery, order))
 	}
 
@@ -330,18 +344,7 @@ func (r *LocationRepository) GetLocationsPaginated(ctx context.Context, params d
 		Table("locations l").
 		Preload("Translations")
 
-	needsJoin := params.SearchQuery != nil && *params.SearchQuery != "" ||
-		(params.Sort != nil && params.Sort.Field == domain.LocationSortByLocationName)
-
-	if needsJoin {
-		db = db.Select("l.id, l.location_code, l.building, l.floor, l.latitude, l.longitude, l.created_at, l.updated_at").
-			Joins("LEFT JOIN location_translations lt ON l.id = lt.location_id")
-		if params.SearchQuery != nil && *params.SearchQuery != "" {
-			searchPattern := "%" + *params.SearchQuery + "%"
-			db = db.Where("l.location_code ILIKE ? OR lt.location_name ILIKE ?", searchPattern, searchPattern).
-				Distinct("l.id, l.created_at")
-		}
-	}
+	db = r.applyLocationSearch(db, params.SearchQuery)
 
 	// Apply filters
 	db = r.applyLocationFilters(db, params.Filters)
@@ -373,18 +376,7 @@ func (r *LocationRepository) GetLocationsCursor(ctx context.Context, params doma
 		Table("locations l").
 		Preload("Translations")
 
-	needsJoin := params.SearchQuery != nil && *params.SearchQuery != "" ||
-		(params.Sort != nil && params.Sort.Field == domain.LocationSortByLocationName)
-
-	if needsJoin {
-		db = db.Select("l.id, l.location_code, l.building, l.floor, l.latitude, l.longitude, l.created_at, l.updated_at").
-			Joins("LEFT JOIN location_translations lt ON l.id = lt.location_id")
-		if params.SearchQuery != nil && *params.SearchQuery != "" {
-			searchPattern := "%" + *params.SearchQuery + "%"
-			db = db.Where("l.location_code ILIKE ? OR lt.location_name ILIKE ?", searchPattern, searchPattern).
-				Distinct("l.id, l.created_at")
-		}
-	}
+	db = r.applyLocationSearch(db, params.SearchQuery)
 
 	// Apply filters
 	db = r.applyLocationFilters(db, params.Filters)

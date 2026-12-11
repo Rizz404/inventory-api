@@ -54,7 +54,7 @@ func (r *CategoryRepository) applyCategorySorts(db *gorm.DB, sort *domain.Catego
 
 	if sort.Field == domain.CategorySortByCategoryName {
 		// Use subquery for sorting by translation
-		subquery := fmt.Sprintf("(SELECT category_name FROM category_translations WHERE category_id = categories.id AND lang_code = '%s' LIMIT 1)", langCode)
+		subquery := fmt.Sprintf("(SELECT category_name FROM category_translations WHERE category_id = categories.id AND lang_code = '%s' LIMIT 1)", safeLangCode(langCode))
 		return db.Order(fmt.Sprintf("%s %s", subquery, order))
 	}
 

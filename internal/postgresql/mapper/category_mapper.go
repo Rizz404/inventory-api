@@ -309,13 +309,12 @@ func ToModelCategoryTranslationUpdateMap(payload *domain.UpdateCategoryTranslati
 func MapCategorySortFieldToColumn(field domain.CategorySortField) string {
 	columnMap := map[domain.CategorySortField]string{
 		domain.CategorySortByCategoryCode: "category_code",
-		domain.CategorySortByCategoryName: "ct.category_name",
-		domain.CategorySortByCreatedAt:    "c.created_at",
-		domain.CategorySortByUpdatedAt:    "c.updated_at",
+		domain.CategorySortByCreatedAt:    "created_at",
+		domain.CategorySortByUpdatedAt:    "updated_at",
 	}
 
 	if column, exists := columnMap[field]; exists {
 		return column
 	}
-	return "c.created_at"
+	return "created_at"
 }

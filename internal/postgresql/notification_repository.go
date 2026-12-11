@@ -52,6 +52,19 @@ func (r *NotificationRepository) applyNotificationFilters(db *gorm.DB, filters *
 	return db
 }
 
+// applyNotificationSearch matches any translated title/message. An id subquery keeps one row per
+// notification and leaves the outer SELECT/ORDER BY free (no DISTINCT, no translation join).
+func (r *NotificationRepository) applyNotificationSearch(db *gorm.DB, search *string) *gorm.DB {
+	if search == nil || *search == "" {
+		return db
+	}
+	searchPattern := "%" + *search + "%"
+	subQuery := r.db.Table("notification_translations nt").
+		Select("nt.notification_id").
+		Where("nt.title ILIKE ? OR nt.message ILIKE ?", searchPattern, searchPattern)
+	return db.Where("n.id IN (?)", subQuery)
+}
+
 func (r *NotificationRepository) applyNotificationSorts(db *gorm.DB, sort *domain.NotificationSortOptions, langCode string) *gorm.DB {
 	if sort == nil || sort.Field == "" {
 		return db.Order("n.created_at DESC")
@@ -62,15 +75,13 @@ func (r *NotificationRepository) applyNotificationSorts(db *gorm.DB, sort *domai
 		order = "ASC"
 	}
 
-	if sort.Field == domain.NotificationSortByTitle {
-		// Use subquery for sorting by translation
-		subquery := fmt.Sprintf("(SELECT title FROM notification_translations WHERE notification_id = n.id AND lang_code = '%s' LIMIT 1)", langCode)
-		return db.Order(fmt.Sprintf("%s %s", subquery, order))
-	}
-
-	if sort.Field == domain.NotificationSortByMessage {
-		// Use subquery for sorting by translation
-		subquery := fmt.Sprintf("(SELECT message FROM notification_translations WHERE notification_id = n.id AND lang_code = '%s' LIMIT 1)", langCode)
+	if sort.Field == domain.NotificationSortByTitle || sort.Field == domain.NotificationSortByMessage {
+		// Use subquery for sorting by translation; column comes from a fixed set.
+		column := "title"
+		if sort.Field == domain.NotificationSortByMessage {
+			column = "message"
+		}
+		subquery := fmt.Sprintf("(SELECT %s FROM notification_translations WHERE notification_id = n.id AND lang_code = '%s' LIMIT 1)", column, safeLangCode(langCode))
 		return db.Order(fmt.Sprintf("%s %s", subquery, order))
 	}
 
@@ -347,15 +358,7 @@ func (r *NotificationRepository) GetNotificationsPaginated(ctx context.Context, 
 		Table("notifications n").
 		Preload("Translations")
 
-	needsJoin := params.SearchQuery != nil && *params.SearchQuery != ""
-
-	if needsJoin {
-		searchPattern := "%" + *params.SearchQuery + "%"
-		db = db.Select("n.id, n.type, n.is_read, n.created_at, n.updated_at").
-			Joins("LEFT JOIN notification_translations nt ON n.id = nt.notification_id").
-			Where("nt.title ILIKE ? OR nt.message ILIKE ?", searchPattern, searchPattern).
-			Distinct("n.id, n.created_at")
-	}
+	db = r.applyNotificationSearch(db, params.SearchQuery)
 
 	// Apply filters
 	db = r.applyNotificationFilters(db, params.Filters)
@@ -387,15 +390,7 @@ func (r *NotificationRepository) GetNotificationsCursor(ctx context.Context, par
 		Table("notifications n").
 		Preload("Translations")
 
-	needsJoin := params.SearchQuery != nil && *params.SearchQuery != ""
-
-	if needsJoin {
-		searchPattern := "%" + *params.SearchQuery + "%"
-		db = db.Select("n.id, n.type, n.is_read, n.created_at, n.updated_at").
-			Joins("LEFT JOIN notification_translations nt ON n.id = nt.notification_id").
-			Where("nt.title ILIKE ? OR nt.message ILIKE ?", searchPattern, searchPattern).
-			Distinct("n.id, n.created_at")
-	}
+	db = r.applyNotificationSearch(db, params.SearchQuery)
 
 	// Apply filters
 	db = r.applyNotificationFilters(db, params.Filters)
