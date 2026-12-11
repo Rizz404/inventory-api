@@ -39,7 +39,7 @@ func (mrs *MaintenanceRecordSeeder) Seed(ctx context.Context, count int, assetID
 	for i := 0; i < count; i++ {
 		recordPayload := mrs.generateMaintenanceRecordPayload(assetIDs, scheduleIDs, userIDs)
 
-		_, err := mrs.maintenanceRecordService.CreateMaintenanceRecord(ctx, recordPayload, "en-US")
+		_, err := mrs.maintenanceRecordService.CreateMaintenanceRecord(ctx, recordPayload, userIDs[rand.Intn(len(userIDs))])
 		if err != nil {
 			fmt.Printf("   ⚠️ Failed to create maintenance record %d: %v\n", i+1, err)
 			continue

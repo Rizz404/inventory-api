@@ -33,15 +33,20 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/Rizz404/inventory-api/config"
 	_ "github.com/Rizz404/inventory-api/docs"
 	"github.com/Rizz404/inventory-api/internal/postgresql"
 	"github.com/Rizz404/inventory-api/internal/rest"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
+	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/Rizz404/inventory-api/services/asset"
 	assetMovement "github.com/Rizz404/inventory-api/services/asset_movement"
 	"github.com/Rizz404/inventory-api/services/auth"
@@ -60,6 +65,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/favicon"
 	"github.com/gofiber/fiber/v2/middleware/healthcheck"
 	"github.com/gofiber/fiber/v2/middleware/helmet"
+	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/monitor"
 	recovermw "github.com/gofiber/fiber/v2/middleware/recover"
@@ -80,6 +86,11 @@ func main() {
 		addr = ":5000"
 		log.Printf("ADDR environment variable not set, using default :5000")
 	}
+
+	if err := utils.ValidateJWTSecrets(); err != nil {
+		log.Fatalf("invalid configuration: %v", err)
+	}
+	isProduction := os.Getenv("ENVIRONMENT") == "production"
 
 	// *===================================DATABASE===================================*
 	db := config.InitializeDatabase()
@@ -116,6 +127,8 @@ func main() {
 	assetMovementService := assetMovement.NewService(assetMovementRepository, assetService, locationService, userService, notificationService)
 	maintenanceScheduleService := maintenanceSchedule.NewService(maintenanceScheduleRepository, assetService, userService, notificationService, clients.Translator)
 	maintenanceRecordService := maintenanceRecord.NewService(maintenanceRecordRepository, assetService, userService, notificationService, clients.Translator)
+	// * Enables schedule/asset consistency checks when creating maintenance records
+	maintenanceRecordService.(*maintenanceRecord.Service).ScheduleService = maintenanceScheduleService
 
 	// *===================================CRON SERVICE===================================*
 	assetCronService := asset.NewCronService(assetRepository, notificationService)
@@ -124,12 +137,26 @@ func main() {
 	}
 	defer assetCronService.Stop()
 
+	maintenanceCronService := maintenanceSchedule.NewCronService(maintenanceScheduleRepository, assetService, notificationService)
+	if err := maintenanceCronService.Start(); err != nil {
+		log.Fatalf("Failed to start maintenance schedule cron service: %v", err)
+	}
+	defer maintenanceCronService.Stop()
+
+	// * Auth middleware re-checks the user on every request so deactivation/demotion takes effect immediately
+	middleware.SetUserStatusChecker(userRepository)
+
 	// *===================================SERVER CONFIG===================================*
 	app := fiber.New(fiber.Config{
 		AppName:       "Project Management Api",
 		BodyLimit:     10 * 1024 * 1024,
 		CaseSensitive: true,
 		// StrictRouting: true, // ! berbahaya asw
+		// * Client IP for rate limiting; the header is only trusted from the local reverse proxy
+		ProxyHeader:             os.Getenv("PROXY_HEADER"),
+		EnableIPValidation:      true,
+		EnableTrustedProxyCheck: os.Getenv("PROXY_HEADER") != "",
+		TrustedProxies:          []string{"127.0.0.1", "::1", "172.16.0.0/12"},
 	})
 
 	// *===================================MIDDLEWARE===================================*
@@ -152,7 +179,9 @@ func main() {
 		},
 		LivenessEndpoint: "/livez",
 		ReadinessProbe: func(c *fiber.Ctx) bool {
-			return true // App is ready
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			return sqlDB.PingContext(ctx) == nil
 		},
 		ReadinessEndpoint: "/readyz",
 	}))
@@ -160,7 +189,10 @@ func main() {
 	app.Use(logger.New())
 
 	// *===================================ROUTES===================================*
-	app.Get("/metrics", monitor.New())
+	// * Process metrics and the full API map are diagnostics; keep them off in production
+	if !isProduction {
+		app.Get("/metrics", monitor.New())
+	}
 
 	app.Get("/", func(c *fiber.Ctx) error {
 		banner := figure.NewFigure("Inventory API", "", true).String()
@@ -218,15 +250,28 @@ func main() {
 	})
 
 	// Swagger documentation route
-	app.Get("/docs/*", swagger.New(swagger.Config{}))
+	if !isProduction {
+		app.Get("/docs/*", swagger.New(swagger.Config{}))
+	}
 
 	api := app.Group("/api")
 	v1 := api.Group("/v1", middleware.APIKeyMiddleware())
 
+	// * Throttle credential and reset-code guessing per client IP (set PROXY_HEADER behind a reverse proxy).
+	// * Only failed attempts count, so legitimate logins/refreshes sharing a proxy IP aren't locked out.
+	v1.Use("/auth", limiter.New(limiter.Config{
+		Max:                    20,
+		Expiration:             time.Minute,
+		SkipSuccessfulRequests: true,
+		LimitReached: func(c *fiber.Ctx) error {
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"status": "error", "message": "Too many requests"})
+		},
+	}))
+
 	v1.Get("/", func(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusOK).JSON(fiber.Map{
 			"message":   "You are at /api/v1. Use the resource endpoints below.",
-			"resources": []string{"/api/v1/auth/login", "/api/v1/users", "/api/v1/categories", "/api/v1/locations", "/api/v1/assets", "/api/v1/notifications", "/api/v1/issue-reports", "/api/v1/asset-movements", "/api/v1/maintenance-schedules", "/api/v1/maintenance-records", "/api/v1/scan-logs"},
+			"resources": []string{"/api/v1/auth/login", "/api/v1/users", "/api/v1/categories", "/api/v1/locations", "/api/v1/assets", "/api/v1/notifications", "/api/v1/issue-reports", "/api/v1/asset-movements", "/api/v1/maintenance/schedules", "/api/v1/maintenance/records", "/api/v1/scan-logs"},
 			"docs":      "/docs/index.html",
 		})
 	})
@@ -244,9 +289,17 @@ func main() {
 	rest.NewMaintenanceRecordHandler(v1, maintenanceRecordService)
 
 	// *===================================SERVER===================================*
-	log.Printf("server running on http://localhost%s", addr)
+	// * Shut down on SIGINT/SIGTERM so deferred DB close and cron stop actually run
+	go func() {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		<-sig
+		_ = app.ShutdownWithTimeout(25 * time.Second)
+	}()
+
+	log.Printf("server listening on %s", addr)
 
 	if err := app.Listen(addr); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("server error: %v", err)
+		log.Printf("server error: %v", err)
 	}
 }

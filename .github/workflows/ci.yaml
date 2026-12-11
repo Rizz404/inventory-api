@@ -29,7 +29,7 @@ jobs:
     name: Backend
     uses: Rizz404/platform-workflows/.github/workflows/ci-go.yaml@1d88daa6ce6cbb6eb47cf39a1f6416437ce6a2a4 # v0.7.1
     with:
-      go-version: "1.27.3"
+      go-version: "1.27.5"
       working-directory: .
 
   source-security:

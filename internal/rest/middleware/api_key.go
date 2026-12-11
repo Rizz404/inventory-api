@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"crypto/subtle"
 	"os"
 
 	"github.com/Rizz404/inventory-api/domain"
@@ -10,7 +11,7 @@ import (
 )
 
 const (
-	APIKeyHeader = "X-API-Key"
+	APIKeyHeader = "X-API-Key" // #nosec G101 -- header name, not a credential
 )
 
 // APIKeyMiddleware validates API key for mobile client access
@@ -35,7 +36,7 @@ func APIKeyMiddleware() fiber.Handler {
 			return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrAPIKeyMissingKey))
 		}
 
-		if clientKey != apiKey {
+		if subtle.ConstantTimeCompare([]byte(clientKey), []byte(apiKey)) != 1 {
 			return web.HandleError(c, domain.ErrUnauthorizedWithKey(utils.ErrAPIKeyInvalidKey))
 		}
 

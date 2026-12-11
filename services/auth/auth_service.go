@@ -3,7 +3,10 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"fmt"
+	"log"
+	"math/big"
 	"sync"
 	"time"
 
@@ -28,15 +31,28 @@ type Repository interface {
 
 // resetCodeEntry stores reset code with expiration
 type resetCodeEntry struct {
-	Code      string
-	Email     string
-	ExpiresAt time.Time
+	Code           string
+	Email          string
+	ExpiresAt      time.Time
+	FailedAttempts int
+}
+
+// * maxResetCodeAttempts bounds guessing of the 6-digit code before the entry is discarded
+const maxResetCodeAttempts = 5
+
+// * checkPasswordLength rejects passwords bcrypt cannot hash (>72 bytes) as a client error instead of a 500
+func checkPasswordLength(password string) error {
+	if len([]byte(password)) > 72 {
+		return domain.ErrBadRequest("password must not exceed 72 bytes")
+	}
+	return nil
 }
 
 type Service struct {
 	Repo       Repository
 	SMTPClient *smtp.Client
-	resetCodes sync.Map // email -> resetCodeEntry
+	resetMu    sync.Mutex
+	resetCodes map[string]resetCodeEntry // email -> resetCodeEntry, guarded by resetMu
 }
 
 func NewService(r Repository, smtpClient *smtp.Client) *Service {
@@ -49,6 +65,9 @@ func NewService(r Repository, smtpClient *smtp.Client) *Service {
 // *===========================MUTATION===========================*
 
 func (s *Service) Register(ctx context.Context, payload *domain.RegisterPayload) (domain.User, error) {
+	if err := checkPasswordLength(payload.Password); err != nil {
+		return domain.User{}, err
+	}
 	hashedPassword, err := utils.HashPassword(payload.Password)
 	if err != nil {
 		return domain.User{}, domain.ErrInternal(err)
@@ -90,15 +109,15 @@ func (s *Service) Login(ctx context.Context, payload *domain.LoginPayload) (doma
 		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrInvalidCredentialsKey)
 	}
 
-	// Check if user is active
-	if !user.IsActive {
-		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrUserNotFoundKey) // * Use generic message for security
-	}
-
-	// Verify password
+	// Verify password first so inactive accounts are indistinguishable without the right password
 	passwordIsValid := utils.CheckPasswordHash(payload.Password, user.PasswordHash)
 	if !passwordIsValid {
 		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrInvalidCredentialsKey)
+	}
+
+	// Check if user is active
+	if !user.IsActive {
+		return domain.AuthResponse{}, domain.ErrUnauthorizedWithKey(utils.ErrUserNotFoundKey) // * Use generic message for security
 	}
 
 	// Create JWT payload with available fields
@@ -122,6 +141,11 @@ func (s *Service) Login(ctx context.Context, payload *domain.LoginPayload) (doma
 
 	// Update last login timestamp (fire and forget, don't block login on failure)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("UpdateLastLogin panic: %v", r)
+			}
+		}()
 		_ = s.Repo.UpdateLastLogin(context.Background(), user.ID)
 	}()
 
@@ -246,11 +270,28 @@ func (s *Service) ForgotPassword(ctx context.Context, payload *domain.ForgotPass
 	}
 
 	// Store code with 15 minutes expiration
-	s.resetCodes.Store(payload.Email, resetCodeEntry{
+	s.resetMu.Lock()
+	s.sweepExpiredResetCodesLocked()
+	if s.resetCodes == nil {
+		s.resetCodes = make(map[string]resetCodeEntry)
+	}
+	// * Re-requesting a code must not reset the guess budget, otherwise "request, guess 5x" loops forever.
+	// * Exhausted entries are kept (with an empty code) until they expire, so they keep blocking.
+	entry := resetCodeEntry{
 		Code:      code,
 		Email:     payload.Email,
 		ExpiresAt: time.Now().UTC().Add(15 * time.Minute),
-	})
+	}
+	if prev, ok := s.resetCodes[payload.Email]; ok {
+		entry.FailedAttempts = prev.FailedAttempts
+		entry.ExpiresAt = prev.ExpiresAt
+	}
+	if entry.FailedAttempts >= maxResetCodeAttempts {
+		s.resetMu.Unlock()
+		return "If the email exists, a reset code will be sent", nil
+	}
+	s.resetCodes[payload.Email] = entry
+	s.resetMu.Unlock()
 
 	// Send email
 	userName := user.Name
@@ -262,51 +303,74 @@ func (s *Service) ForgotPassword(ctx context.Context, payload *domain.ForgotPass
 		return "", domain.ErrInternalWithKey(utils.ErrEmailSendFailedKey)
 	}
 
-	return "Reset code sent to your email", nil
+	return "If the email exists, a reset code will be sent", nil
+}
+
+// * resetCodeStatus results of checkResetCode
+type resetCodeStatus int
+
+const (
+	resetCodeValid resetCodeStatus = iota
+	resetCodeMissing
+	resetCodeExpired
+	resetCodeMismatch
+)
+
+// checkResetCode compares in constant time, counts failures and drops the entry after maxResetCodeAttempts
+func (s *Service) checkResetCode(email, code string) resetCodeStatus {
+	s.resetMu.Lock()
+	defer s.resetMu.Unlock()
+	s.sweepExpiredResetCodesLocked()
+
+	entry, ok := s.resetCodes[email]
+	if !ok {
+		return resetCodeMissing
+	}
+	if time.Now().UTC().After(entry.ExpiresAt) {
+		delete(s.resetCodes, email)
+		return resetCodeExpired
+	}
+	if entry.FailedAttempts >= maxResetCodeAttempts || subtle.ConstantTimeCompare([]byte(entry.Code), []byte(code)) != 1 {
+		entry.FailedAttempts++
+		if entry.FailedAttempts >= maxResetCodeAttempts {
+			// * Burn the code but keep the entry until expiry so the budget can't be reset by re-requesting
+			entry.Code = ""
+		}
+		s.resetCodes[email] = entry
+		return resetCodeMismatch
+	}
+	return resetCodeValid
+}
+
+// sweepExpiredResetCodesLocked removes expired entries; caller must hold resetMu
+func (s *Service) sweepExpiredResetCodesLocked() {
+	now := time.Now().UTC()
+	for email, entry := range s.resetCodes {
+		if now.After(entry.ExpiresAt) {
+			delete(s.resetCodes, email)
+		}
+	}
 }
 
 // VerifyResetCode verifies the password reset code
 func (s *Service) VerifyResetCode(ctx context.Context, payload *domain.VerifyResetCodePayload) (domain.VerifyResetCodeResponse, error) {
-	entry, ok := s.resetCodes.Load(payload.Email)
-	if !ok {
-		return domain.VerifyResetCodeResponse{Valid: false}, nil
-	}
-
-	resetEntry := entry.(resetCodeEntry)
-
-	// Check if code expired
-	if time.Now().UTC().After(resetEntry.ExpiresAt) {
-		s.resetCodes.Delete(payload.Email)
-		return domain.VerifyResetCodeResponse{Valid: false}, nil
-	}
-
-	// Check if code matches
-	if resetEntry.Code != payload.Code {
-		return domain.VerifyResetCodeResponse{Valid: false}, nil
-	}
-
-	return domain.VerifyResetCodeResponse{Valid: true}, nil
+	return domain.VerifyResetCodeResponse{Valid: s.checkResetCode(payload.Email, payload.Code) == resetCodeValid}, nil
 }
 
 // ResetPassword resets the user's password using the verification code
 func (s *Service) ResetPassword(ctx context.Context, payload *domain.ResetPasswordPayload) (string, error) {
 	// Verify code first
-	entry, ok := s.resetCodes.Load(payload.Email)
-	if !ok {
+	switch s.checkResetCode(payload.Email, payload.Code) {
+	case resetCodeMissing:
 		return "", domain.ErrBadRequestWithKey(utils.ErrResetCodeNotFoundKey)
-	}
-
-	resetEntry := entry.(resetCodeEntry)
-
-	// Check if code expired
-	if time.Now().UTC().After(resetEntry.ExpiresAt) {
-		s.resetCodes.Delete(payload.Email)
+	case resetCodeExpired:
 		return "", domain.ErrBadRequestWithKey(utils.ErrResetCodeExpiredKey)
+	case resetCodeMismatch:
+		return "", domain.ErrBadRequestWithKey(utils.ErrResetCodeInvalidKey)
 	}
 
-	// Check if code matches
-	if resetEntry.Code != payload.Code {
-		return "", domain.ErrBadRequestWithKey(utils.ErrResetCodeInvalidKey)
+	if err := checkPasswordLength(payload.NewPassword); err != nil {
+		return "", err
 	}
 
 	// Check if user exists
@@ -327,21 +391,20 @@ func (s *Service) ResetPassword(ctx context.Context, payload *domain.ResetPasswo
 	}
 
 	// Delete used reset code
-	s.resetCodes.Delete(payload.Email)
+	s.resetMu.Lock()
+	delete(s.resetCodes, payload.Email)
+	s.resetMu.Unlock()
 
 	return "Password reset successfully", nil
 }
 
-// generateResetCode generates a random 6-digit code
+// generateResetCode generates a uniformly random 6-digit code
 func (s *Service) generateResetCode() (string, error) {
-	b := make([]byte, 3)
-	if _, err := rand.Read(b); err != nil {
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
 		return "", err
 	}
-	// Convert to 6-digit number
-	code := int(b[0])*10000 + int(b[1])*100 + int(b[2])
-	code = code % 1000000
-	return fmt.Sprintf("%06d", code), nil
+	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
 // *===========================QUERY===========================*

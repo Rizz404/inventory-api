@@ -89,6 +89,11 @@ func NewService(r Repository, notificationService NotificationService, assetServ
 
 // *===========================MUTATION===========================*
 func (s *Service) CreateIssueReport(ctx context.Context, payload *domain.CreateIssueReportPayload, reportedBy string) (domain.IssueReportResponse, error) {
+	// * Validate asset exists (repository returns 404 when missing)
+	if _, err := s.AssetService.GetAssetById(ctx, payload.AssetID, mapper.DefaultLangCode); err != nil {
+		return domain.IssueReportResponse{}, err
+	}
+
 	// * Prepare domain issue report
 	newIssueReport := domain.IssueReport{
 		AssetID:      payload.AssetID,
@@ -244,7 +249,14 @@ func (s *Service) BulkDeleteIssueReports(ctx context.Context, payload *domain.Bu
 // *===========================HELPER METHODS===========================*
 
 // sendIssueReportedNotification sends notification when a new issue report is created
+func recoverPanic(name string) {
+	if r := recover(); r != nil {
+		log.Printf("%s panic: %v", name, r)
+	}
+}
+
 func (s *Service) sendIssueReportedNotification(ctx context.Context, issueReport *domain.IssueReport) {
+	defer recoverPanic("sendIssueReportedNotification")
 	// Skip if notification service is not available
 	if s.NotificationService == nil {
 		log.Printf("Notification service not available, skipping issue reported notification for issue report ID: %s", issueReport.ID)
@@ -320,6 +332,7 @@ func (s *Service) sendIssueReportedNotification(ctx context.Context, issueReport
 
 // sendIssueUpdatedNotification sends notification when an issue report is updated
 func (s *Service) sendIssueUpdatedNotification(ctx context.Context, issueReport *domain.IssueReport) {
+	defer recoverPanic("sendIssueUpdatedNotification")
 	// Skip if notification service is not available
 	if s.NotificationService == nil {
 		log.Printf("Notification service not available, skipping issue updated notification for issue report ID: %s", issueReport.ID)
@@ -463,6 +476,7 @@ func (s *Service) GetIssueReportStatistics(ctx context.Context) (domain.IssueRep
 
 // autoTranslateCreateIssueReportAsync translates issue report to missing languages in background
 func (s *Service) autoTranslateCreateIssueReportAsync(issueReportID string, userTranslations []domain.CreateIssueReportTranslationPayload) {
+	defer recoverPanic("autoTranslateCreateIssueReportAsync")
 	if len(userTranslations) >= 3 {
 		return // All languages provided, no need to translate
 	}
@@ -520,6 +534,7 @@ func (s *Service) autoTranslateCreateIssueReportAsync(issueReportID string, user
 
 // autoTranslateUpdateIssueReportAsync translates issue report updates to missing languages in background
 func (s *Service) autoTranslateUpdateIssueReportAsync(issueReportID string, userUpdates []domain.UpdateIssueReportTranslationPayload, existingTranslations []domain.IssueReportTranslation) {
+	defer recoverPanic("autoTranslateUpdateIssueReportAsync")
 	if len(userUpdates) == 0 {
 		return // No updates provided
 	}

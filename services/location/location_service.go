@@ -415,6 +415,11 @@ func (s *Service) sendLocationUpdatedNotification(ctx context.Context, locationI
 
 // autoTranslateCreateLocationAsync translates location to missing languages in background
 func (s *Service) autoTranslateCreateLocationAsync(locationID string, userTranslations []domain.CreateLocationTranslationPayload) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("autoTranslateCreateLocationAsync panic: %v", r)
+		}
+	}()
 	if len(userTranslations) >= 3 {
 		return // All languages provided, no need to translate
 	}
@@ -468,6 +473,11 @@ func (s *Service) autoTranslateCreateLocationAsync(locationID string, userTransl
 
 // autoTranslateUpdateLocationAsync translates location updates to missing languages in background
 func (s *Service) autoTranslateUpdateLocationAsync(locationID string, userUpdates []domain.UpdateLocationTranslationPayload, existingTranslations []domain.LocationTranslation) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("autoTranslateUpdateLocationAsync panic: %v", r)
+		}
+	}()
 	if len(userUpdates) == 0 {
 		return // No updates provided
 	}

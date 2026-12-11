@@ -110,6 +110,7 @@ func (r *ScanLogRepository) BulkCreateScanLogs(ctx context.Context, scanLogs []d
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -133,8 +134,12 @@ func (r *ScanLogRepository) BulkCreateScanLogs(ctx context.Context, scanLogs []d
 }
 
 func (r *ScanLogRepository) DeleteScanLog(ctx context.Context, scanLogId string) error {
-	if err := r.db.WithContext(ctx).Delete(&model.ScanLog{}, "id = ?", scanLogId).Error; err != nil {
-		return domain.ErrInternal(err)
+	res := r.db.WithContext(ctx).Delete(&model.ScanLog{}, "id = ?", scanLogId)
+	if res.Error != nil {
+		return domain.ErrInternal(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrNotFound("scan log")
 	}
 	return nil
 }
@@ -173,6 +178,7 @@ func (r *ScanLogRepository) BulkDeleteScanLogs(ctx context.Context, scanLogIds [
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -226,7 +232,6 @@ func (r *ScanLogRepository) GetScanLogsPaginated(ctx context.Context, params dom
 }
 
 func (r *ScanLogRepository) GetScanLogsCursor(ctx context.Context, params domain.ScanLogParams) ([]domain.ScanLog, error) {
-	var scanLogs []model.ScanLog
 	db := r.db.WithContext(ctx).
 		Table("scan_logs sl")
 
@@ -238,20 +243,32 @@ func (r *ScanLogRepository) GetScanLogsCursor(ctx context.Context, params domain
 	// Apply filters
 	db = r.applyScanLogFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	return r.findScanLogsCursor(ctx, db, params)
+}
+
+// findScanLogsCursor applies keyset ordering/paging (sort expr NULLS LAST, then ID DESC) and runs the query.
+func (r *ScanLogRepository) findScanLogsCursor(ctx context.Context, db *gorm.DB, params domain.ScanLogParams) ([]domain.ScanLog, error) {
+	var scanLogs []model.ScanLog
+
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyScanLogSorts(db, params.Sort)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("sl.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("sl.id DESC")
+		sortExpr, dir = "sl."+mapper.MapScanLogSortFieldToColumn(params.Sort.Field), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("sl.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("sl.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "scan_logs sl", "sl.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.ScanLog{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -282,7 +299,6 @@ func (r *ScanLogRepository) GetScanLogById(ctx context.Context, scanLogId string
 }
 
 func (r *ScanLogRepository) GetScanLogsByAssetId(ctx context.Context, assetId string, params domain.ScanLogParams) ([]domain.ScanLog, error) {
-	var scanLogs []model.ScanLog
 	db := r.db.WithContext(ctx).
 		Table("scan_logs sl").
 		Where("sl.asset_id = ?", assetId)
@@ -290,16 +306,23 @@ func (r *ScanLogRepository) GetScanLogsByAssetId(ctx context.Context, assetId st
 		// Apply filters
 	db = r.applyScanLogFilters(db, params.Filters)
 
-	// Apply sorting
-	db = r.applyScanLogSorts(db, params.Sort)
+	return r.findScanLogsOffsetOrCursor(ctx, db, params)
+}
 
-	// Apply cursor-based pagination
+// findScanLogsOffsetOrCursor uses keyset paging when a cursor is given, otherwise sort + offset/limit.
+func (r *ScanLogRepository) findScanLogsOffsetOrCursor(ctx context.Context, db *gorm.DB, params domain.ScanLogParams) ([]domain.ScanLog, error) {
+	if params.Pagination != nil && params.Pagination.Cursor != "" {
+		return r.findScanLogsCursor(ctx, db, params)
+	}
+
+	var scanLogs []model.ScanLog
+	db = r.applyScanLogSorts(db, params.Sort).Order("sl.id DESC")
 	if params.Pagination != nil {
-		if params.Pagination.Cursor != "" {
-			db = db.Where("sl.id > ?", params.Pagination.Cursor)
-		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
+		}
+		if params.Pagination.Offset > 0 {
+			db = db.Offset(params.Pagination.Offset)
 		}
 	}
 
@@ -311,7 +334,6 @@ func (r *ScanLogRepository) GetScanLogsByAssetId(ctx context.Context, assetId st
 }
 
 func (r *ScanLogRepository) GetScanLogsByUserId(ctx context.Context, userId string, params domain.ScanLogParams) ([]domain.ScanLog, error) {
-	var scanLogs []model.ScanLog
 	db := r.db.WithContext(ctx).
 		Table("scan_logs sl").
 		Where("sl.scanned_by = ?", userId)
@@ -319,24 +341,7 @@ func (r *ScanLogRepository) GetScanLogsByUserId(ctx context.Context, userId stri
 	// Apply filters
 	db = r.applyScanLogFilters(db, params.Filters)
 
-	// Apply sorting
-	db = r.applyScanLogSorts(db, params.Sort)
-
-	// Apply cursor-based pagination
-	if params.Pagination != nil {
-		if params.Pagination.Cursor != "" {
-			db = db.Where("sl.id > ?", params.Pagination.Cursor)
-		}
-		if params.Pagination.Limit > 0 {
-			db = db.Limit(params.Pagination.Limit)
-		}
-	}
-
-	if err := db.Find(&scanLogs).Error; err != nil {
-		return nil, domain.ErrInternal(err)
-	}
-
-	return mapper.ToDomainScanLogs(scanLogs), nil
+	return r.findScanLogsOffsetOrCursor(ctx, db, params)
 }
 
 func (r *ScanLogRepository) CheckScanLogExist(ctx context.Context, scanLogId string) (bool, error) {
@@ -535,9 +540,12 @@ func (r *ScanLogRepository) GetScanLogsForExport(ctx context.Context, params dom
 	// Apply sorting
 	db = r.applyScanLogSorts(db, params.Sort)
 
-	// No pagination for export - get all matching scan logs
-	if err := db.Find(&scanLogs).Error; err != nil {
+	// Export is capped at MaxExportRows; one extra row detects overflow
+	if err := db.Limit(MaxExportRows + 1).Find(&scanLogs).Error; err != nil {
 		return nil, domain.ErrInternal(err)
+	}
+	if err := checkExportRows(len(scanLogs)); err != nil {
+		return nil, err
 	}
 
 	// Convert to domain scan logs

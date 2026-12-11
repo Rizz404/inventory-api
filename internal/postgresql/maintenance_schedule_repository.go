@@ -75,6 +75,7 @@ func (r *MaintenanceScheduleRepository) CreateSchedule(ctx context.Context, payl
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
@@ -128,6 +129,7 @@ func (r *MaintenanceScheduleRepository) BulkCreateMaintenanceSchedules(ctx conte
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -187,6 +189,7 @@ func (r *MaintenanceScheduleRepository) UpdateSchedule(ctx context.Context, sche
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
@@ -201,23 +204,42 @@ func (r *MaintenanceScheduleRepository) UpdateSchedule(ctx context.Context, sche
 
 	// Update translations if provided
 	if len(payload.Translations) > 0 {
-		// Delete existing translations
-		if err := tx.Where("schedule_id = ?", scheduleId).Delete(&model.MaintenanceScheduleTranslation{}).Error; err != nil {
-			tx.Rollback()
-			return domain.MaintenanceSchedule{}, domain.ErrInternal(err)
-		}
-
-		// Create new translations
+		// Upsert per language; languages not in the payload are kept
 		for _, translationPayload := range payload.Translations {
-			translation := domain.MaintenanceScheduleTranslation{
-				LangCode:    translationPayload.LangCode,
-				Title:       *translationPayload.Title,
-				Description: translationPayload.Description,
+			translationUpdates := map[string]any{}
+			if translationPayload.Title != nil {
+				translationUpdates["title"] = *translationPayload.Title
 			}
-			modelTranslation := mapper.ToModelMaintenanceScheduleTranslationForCreate(scheduleId, &translation)
-			if err := tx.Create(&modelTranslation).Error; err != nil {
+			if translationPayload.Description != nil {
+				translationUpdates["description"] = translationPayload.Description
+			}
+			if len(translationUpdates) == 0 {
+				continue
+			}
+
+			result := tx.Model(&model.MaintenanceScheduleTranslation{}).
+				Where("schedule_id = ? AND lang_code = ?", scheduleId, translationPayload.LangCode).
+				Updates(translationUpdates)
+			if result.Error != nil {
 				tx.Rollback()
-				return domain.MaintenanceSchedule{}, domain.ErrInternal(err)
+				return domain.MaintenanceSchedule{}, domain.ErrInternal(result.Error)
+			}
+
+			if result.RowsAffected == 0 {
+				if translationPayload.Title == nil {
+					tx.Rollback()
+					return domain.MaintenanceSchedule{}, domain.ErrBadRequest("title is required for new translation " + translationPayload.LangCode)
+				}
+				translation := domain.MaintenanceScheduleTranslation{
+					LangCode:    translationPayload.LangCode,
+					Title:       *translationPayload.Title,
+					Description: translationPayload.Description,
+				}
+				modelTranslation := mapper.ToModelMaintenanceScheduleTranslationForCreate(scheduleId, &translation)
+				if err := tx.Create(&modelTranslation).Error; err != nil {
+					tx.Rollback()
+					return domain.MaintenanceSchedule{}, domain.ErrInternal(err)
+				}
 			}
 		}
 	}
@@ -236,6 +258,7 @@ func (r *MaintenanceScheduleRepository) DeleteSchedule(ctx context.Context, sche
 	defer func() {
 		if rec := recover(); rec != nil {
 			tx.Rollback()
+			panic(rec)
 		}
 	}()
 
@@ -243,9 +266,12 @@ func (r *MaintenanceScheduleRepository) DeleteSchedule(ctx context.Context, sche
 		tx.Rollback()
 		return domain.ErrInternal(err)
 	}
-	if err := tx.Delete(&model.MaintenanceSchedule{}, "id = ?", scheduleId).Error; err != nil {
+	if res := tx.Delete(&model.MaintenanceSchedule{}, "id = ?", scheduleId); res.Error != nil {
 		tx.Rollback()
-		return domain.ErrInternal(err)
+		return domain.ErrInternal(res.Error)
+	} else if res.RowsAffected == 0 {
+		tx.Rollback()
+		return domain.ErrNotFound("maintenance_schedule")
 	}
 	if err := tx.Commit().Error; err != nil {
 		return domain.ErrInternal(err)
@@ -287,6 +313,7 @@ func (r *MaintenanceScheduleRepository) BulkDeleteSchedules(ctx context.Context,
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -373,20 +400,26 @@ func (r *MaintenanceScheduleRepository) GetSchedulesCursor(ctx context.Context, 
 	// Apply filters
 	db = r.applyScheduleFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyScheduleSorts(db, params.Sort)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("maintenance_schedules.id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("maintenance_schedules.id DESC")
+		sortExpr, dir = "maintenance_schedules."+mapper.MapMaintenanceScheduleSortFieldToColumn(params.Sort.Field), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("maintenance_schedules.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("maintenance_schedules.id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "maintenance_schedules", "maintenance_schedules.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.MaintenanceSchedule{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -448,6 +481,19 @@ func (r *MaintenanceScheduleRepository) CountSchedules(ctx context.Context, para
 }
 
 // ===== Statistics =====
+
+// frequencyMonthsExpr converts interval_value/interval_unit to months (30-day month, 730-hour month).
+const frequencyMonthsExpr = "CASE interval_unit " +
+	"WHEN 'Minutes' THEN interval_value / 43800.0 " +
+	"WHEN 'Hours' THEN interval_value / 730.0 " +
+	"WHEN 'Days' THEN interval_value / 30.0 " +
+	"WHEN 'Weeks' THEN interval_value * 7 / 30.0 " +
+	"WHEN 'Months' THEN interval_value::numeric " +
+	"WHEN 'Years' THEN interval_value * 12.0 END"
+
+// scheduleStatsTranslationJoin picks one translation per schedule (en-US first) so rows are not duplicated.
+const scheduleStatsTranslationJoin = "LEFT JOIN LATERAL (SELECT t.title, t.description FROM maintenance_schedule_translations t " +
+	"WHERE t.schedule_id = ms.id ORDER BY (t.lang_code = 'en-US') DESC, t.lang_code LIMIT 1) mst ON TRUE"
 
 func (r *MaintenanceScheduleRepository) GetMaintenanceScheduleStatistics(ctx context.Context) (domain.MaintenanceScheduleStatistics, error) {
 	var stats domain.MaintenanceScheduleStatistics
@@ -573,7 +619,7 @@ func (r *MaintenanceScheduleRepository) GetMaintenanceScheduleStatistics(ctx con
 			"ms.next_scheduled_date::text, EXTRACT(DAY FROM ms.next_scheduled_date - NOW()) as days_until_due, " +
 			"mst.title, mst.description").
 		Joins("LEFT JOIN assets a ON ms.asset_id = a.id").
-		Joins("LEFT JOIN maintenance_schedule_translations mst ON ms.id = mst.schedule_id").
+		Joins(scheduleStatsTranslationJoin).
 		Where("ms.next_scheduled_date > NOW() AND ms.state = 'Active'").
 		Order("ms.next_scheduled_date ASC").
 		Limit(10).
@@ -612,7 +658,7 @@ func (r *MaintenanceScheduleRepository) GetMaintenanceScheduleStatistics(ctx con
 			"ms.next_scheduled_date::text, EXTRACT(DAY FROM NOW() - ms.next_scheduled_date) as days_overdue, " +
 			"mst.title, mst.description").
 		Joins("LEFT JOIN assets a ON ms.asset_id = a.id").
-		Joins("LEFT JOIN maintenance_schedule_translations mst ON ms.id = mst.schedule_id").
+		Joins(scheduleStatsTranslationJoin).
 		Where("ms.next_scheduled_date < NOW() AND ms.state = 'Active'").
 		Order("ms.next_scheduled_date ASC").
 		Scan(&overdueResults).Error; err != nil {
@@ -639,9 +685,9 @@ func (r *MaintenanceScheduleRepository) GetMaintenanceScheduleStatistics(ctx con
 	}
 	if err := r.db.WithContext(ctx).
 		Table("maintenance_schedules").
-		Select("CASE WHEN interval_unit = 'Months' THEN interval_value ELSE interval_value * 12 END as frequency_months, COUNT(*) as count").
+		Select("ROUND(" + frequencyMonthsExpr + ")::int as frequency_months, COUNT(*) as count").
 		Where("interval_value IS NOT NULL AND interval_unit IS NOT NULL").
-		Group("CASE WHEN interval_unit = 'Months' THEN interval_value ELSE interval_value * 12 END").
+		Group("ROUND(" + frequencyMonthsExpr + ")::int").
 		Order("frequency_months ASC").
 		Scan(&frequencyResults).Error; err != nil {
 		return stats, domain.ErrInternal(err)
@@ -667,38 +713,51 @@ func (r *MaintenanceScheduleRepository) GetMaintenanceScheduleStatistics(ctx con
 	}
 
 	// Average schedule frequency
-	var avgFreq float64
+	// Average schedule frequency (months)
+	var avgFreq *float64
 	if err := r.db.WithContext(ctx).Model(&model.MaintenanceSchedule{}).
-		Select("AVG(frequency_months)").Where("frequency_months IS NOT NULL").Scan(&avgFreq).Error; err == nil {
-		stats.Summary.AverageScheduleFrequency = avgFreq
+		Select("AVG(" + frequencyMonthsExpr + ")::float8").
+		Where("interval_value IS NOT NULL AND interval_unit IS NOT NULL").
+		Row().Scan(&avgFreq); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
+	if avgFreq != nil {
+		stats.Summary.AverageScheduleFrequency = *avgFreq
 	}
 
 	stats.Summary.UpcomingMaintenanceCount = len(stats.UpcomingSchedule)
 	stats.Summary.OverdueMaintenanceCount = len(stats.OverdueSchedule)
 
-	// Assets with/without scheduled maintenance
+	// Assets with/without scheduled maintenance (distinct assets with an active schedule)
 	var assetsWithMaintenance int64
-	if err := r.db.WithContext(ctx).
-		Table("assets a").
-		Joins("INNER JOIN maintenance_schedules ms ON a.id = ms.asset_id").
-		Where("ms.status = 'Scheduled'").
-		Count(&assetsWithMaintenance).Error; err == nil {
-		stats.Summary.AssetsWithScheduledMaintenance = int(assetsWithMaintenance)
+	if err := r.db.WithContext(ctx).Model(&model.MaintenanceSchedule{}).
+		Select("COUNT(DISTINCT asset_id)").
+		Where("state = ?", domain.StateActive).
+		Row().Scan(&assetsWithMaintenance); err != nil {
+		return stats, domain.ErrInternal(err)
 	}
+	stats.Summary.AssetsWithScheduledMaintenance = int(assetsWithMaintenance)
 
 	var totalAssets int64
-	if err := r.db.WithContext(ctx).Model(&model.Asset{}).Count(&totalAssets).Error; err == nil {
-		stats.Summary.AssetsWithoutScheduledMaintenance = int(totalAssets - assetsWithMaintenance)
+	if err := r.db.WithContext(ctx).Model(&model.Asset{}).Count(&totalAssets).Error; err != nil {
+		return stats, domain.ErrInternal(err)
 	}
+	stats.Summary.AssetsWithoutScheduledMaintenance = int(totalAssets - assetsWithMaintenance)
 
 	// Average schedules per day
+	var earliestPtr, latestPtr *time.Time
+	if err := r.db.WithContext(ctx).Model(&model.MaintenanceSchedule{}).Select("MIN(created_at), MAX(created_at)").Row().Scan(&earliestPtr, &latestPtr); err != nil {
+		return stats, domain.ErrInternal(err)
+	}
 	var earliest, latest time.Time
-	if err := r.db.WithContext(ctx).Model(&model.MaintenanceSchedule{}).Select("MIN(created_at)").Scan(&earliest).Error; err == nil {
-		stats.Summary.EarliestScheduleDate = earliest
+	if earliestPtr != nil {
+		earliest = *earliestPtr
 	}
-	if err := r.db.WithContext(ctx).Model(&model.MaintenanceSchedule{}).Select("MAX(created_at)").Scan(&latest).Error; err == nil {
-		stats.Summary.LatestScheduleDate = latest
+	if latestPtr != nil {
+		latest = *latestPtr
 	}
+	stats.Summary.EarliestScheduleDate = earliest
+	stats.Summary.LatestScheduleDate = latest
 	if !earliest.IsZero() && !latest.IsZero() {
 		days := latest.Sub(earliest).Hours() / 24
 		if days > 0 {
@@ -709,9 +768,10 @@ func (r *MaintenanceScheduleRepository) GetMaintenanceScheduleStatistics(ctx con
 	// Total unique creators
 	var uniqueCreators int64
 	if err := r.db.WithContext(ctx).Model(&model.MaintenanceSchedule{}).
-		Select("COUNT(DISTINCT created_by)").Scan(&uniqueCreators).Error; err == nil {
-		stats.Summary.TotalUniqueCreators = int(uniqueCreators)
+		Select("COUNT(DISTINCT created_by)").Row().Scan(&uniqueCreators); err != nil {
+		return stats, domain.ErrInternal(err)
 	}
+	stats.Summary.TotalUniqueCreators = int(uniqueCreators)
 
 	return stats, nil
 }
@@ -834,9 +894,12 @@ func (r *MaintenanceScheduleRepository) GetMaintenanceSchedulesForExport(ctx con
 	// Apply sorting
 	db = r.applyScheduleSorts(db, params.Sort)
 
-	// No pagination for export - get all matching maintenance schedules
-	if err := db.Find(&schedules).Error; err != nil {
+	// Export is capped at MaxExportRows; one extra row detects overflow
+	if err := db.Limit(MaxExportRows + 1).Find(&schedules).Error; err != nil {
 		return nil, domain.ErrInternal(err)
+	}
+	if err := checkExportRows(len(schedules)); err != nil {
+		return nil, err
 	}
 
 	return mapper.ToDomainMaintenanceSchedules(schedules), nil
@@ -855,6 +918,7 @@ func (r *MaintenanceScheduleRepository) AddMaintenanceScheduleTranslations(ctx c
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 

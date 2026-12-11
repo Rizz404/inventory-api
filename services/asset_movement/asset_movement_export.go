@@ -65,7 +65,7 @@ func (s *Service) ExportAssetMovementList(ctx context.Context, payload domain.Ex
 // exportAssetMovementListToPDF generates PDF file for asset movement list using gopdf
 func (s *Service) exportAssetMovementListToPDF(movements []domain.AssetMovementResponse, langCode string) ([]byte, error) {
 	// Get absolute path for fonts and logo
-	workDir, _ := os.Getwd()
+	workDir := exportResourceDir()
 	fontRegularPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Regular.ttf")
 	fontBoldPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Bold.ttf")
 	logoPath := filepath.Join(workDir, "assets", "images", "fts-logo.png")
@@ -454,4 +454,18 @@ func (s *Service) exportAssetMovementListToExcel(movements []domain.AssetMovemen
 	}
 
 	return buffer.Bytes(), nil
+}
+
+// exportResourceDir returns the directory holding assets/fonts: the working directory, else the executable's directory
+func exportResourceDir() string {
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(filepath.Join(wd, "assets", "fonts")); err == nil {
+			return wd
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Dir(exe)
+	}
+	wd, _ := os.Getwd()
+	return wd
 }

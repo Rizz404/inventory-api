@@ -2,8 +2,10 @@ package user
 
 import (
 	"context"
+	"log"
 	"mime/multipart"
 	"strings"
+	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/client/cloudinary"
@@ -84,8 +86,36 @@ func NewService(r Repository, cloudinaryClient *cloudinary.Client) UserService {
 	}
 }
 
+// * checkPasswordLength rejects passwords bcrypt cannot hash (>72 bytes) as a client error instead of a 500
+func checkPasswordLength(password string) error {
+	if len([]byte(password)) > 72 {
+		return domain.ErrBadRequest("password must not exceed 72 bytes")
+	}
+	return nil
+}
+
+// * isOwnAvatarURL reports whether url is the Cloudinary avatar uploaded for userId (public ID "user-{id}-avatar")
+func isOwnAvatarURL(url, userId string) bool {
+	return strings.Contains(url, "user-"+userId+"-avatar")
+}
+
+// * deleteAvatarBestEffort removes an unreferenced avatar upload; errors are only logged
+func (s *Service) deleteAvatarBestEffort(publicID string) {
+	if publicID == "" || s.CloudinaryClient == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.CloudinaryClient.DeleteFile(ctx, publicID); err != nil {
+		log.Printf("Warning: Failed to delete avatar %s: %v", publicID, err)
+	}
+}
+
 // *===========================MUTATION===========================*
 func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayload, avatarFile *multipart.FileHeader) (domain.UserResponse, error) {
+	if err := checkPasswordLength(payload.Password); err != nil {
+		return domain.UserResponse{}, err
+	}
 	hashedPassword, err := utils.HashPassword(payload.Password)
 	if err != nil {
 		return domain.UserResponse{}, domain.ErrInternal(err)
@@ -112,6 +142,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 
 	// * Handle avatar upload if file is provided
 	var avatarURL *string
+	tempAvatarPublicID := ""
 	if avatarFile != nil {
 		// Upload file to Cloudinary if client is available
 		if s.CloudinaryClient != nil {
@@ -128,6 +159,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 				return domain.UserResponse{}, domain.ErrBadRequest(errorMsg)
 			}
 			avatarURL = &uploadResult.SecureURL
+			tempAvatarPublicID = uploadResult.PublicID
 		} else {
 			return domain.UserResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
 		}
@@ -157,6 +189,7 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 
 	createdUser, err := s.Repo.CreateUser(ctx, &newUser)
 	if err != nil {
+		s.deleteAvatarBestEffort(tempAvatarPublicID)
 		// * Repository sudah menerjemahkan error (misal: conflict), jadi langsung kembalikan
 		return domain.UserResponse{}, err
 	}
@@ -174,7 +207,14 @@ func (s *Service) CreateUser(ctx context.Context, payload *domain.CreateUserPayl
 			updatePayload := &domain.UpdateUserPayload{
 				AvatarURL: &uploadResult.SecureURL,
 			}
-			createdUser, _ = s.Repo.UpdateUser(ctx, createdUser.ID, updatePayload)
+			if updatedUser, err := s.Repo.UpdateUser(ctx, createdUser.ID, updatePayload); err == nil {
+				createdUser = updatedUser
+				// * Temp avatar is no longer referenced
+				s.deleteAvatarBestEffort(tempAvatarPublicID)
+			} else {
+				// * User still points at the temp avatar; drop the unused final upload instead
+				s.deleteAvatarBestEffort(uploadResult.PublicID)
+			}
 		}
 		// Note: We don't return error here to avoid failing user creation if avatar re-upload fails
 	}
@@ -225,6 +265,9 @@ func (s *Service) BulkCreateUsers(ctx context.Context, payload *domain.BulkCreat
 
 	users := make([]domain.User, len(payload.Users))
 	for i, userPayload := range payload.Users {
+		if err := checkPasswordLength(userPayload.Password); err != nil {
+			return domain.BulkCreateUsersResponse{}, err
+		}
 		hashedPassword, err := utils.HashPassword(userPayload.Password)
 		if err != nil {
 			return domain.BulkCreateUsersResponse{}, domain.ErrInternal(err)
@@ -291,7 +334,6 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 
 	// * Handle avatar update
 	var shouldDeleteOldAvatar bool
-	oldAvatarPublicID := "user-" + userId + "-avatar"
 
 	if avatarFile != nil {
 		// Upload new avatar file
@@ -332,8 +374,8 @@ func (s *Service) UpdateUser(ctx context.Context, userId string, payload *domain
 	// * Delete old avatar from Cloudinary if needed
 	if shouldDeleteOldAvatar && s.CloudinaryClient != nil && existingUser.AvatarURL != nil && *existingUser.AvatarURL != "" {
 		// Only delete if the old avatar was stored in Cloudinary (contains our public ID pattern)
-		if strings.Contains(*existingUser.AvatarURL, "user_"+userId+"_avatar") {
-			_ = s.CloudinaryClient.DeleteFile(ctx, oldAvatarPublicID)
+		if isOwnAvatarURL(*existingUser.AvatarURL, userId) {
+			_ = s.CloudinaryClient.DeleteFile(ctx, cloudinary.ExtractPublicIDFromURL(*existingUser.AvatarURL))
 			// Note: We don't return error here to avoid failing user update if avatar deletion fails
 		}
 	}
@@ -380,6 +422,9 @@ func (s *Service) ChangePassword(ctx context.Context, userId string, payload *do
 	}
 
 	// Hash new password
+	if err := checkPasswordLength(payload.NewPassword); err != nil {
+		return err
+	}
 	hashed, err := utils.HashPassword(payload.NewPassword)
 	if err != nil {
 		return domain.ErrInternal(err)
@@ -406,6 +451,9 @@ func (s *Service) ChangeCurrentUserPassword(ctx context.Context, currentUserId s
 	}
 
 	// Hash new password
+	if err := checkPasswordLength(payload.NewPassword); err != nil {
+		return err
+	}
 	hashed, err := utils.HashPassword(payload.NewPassword)
 	if err != nil {
 		return domain.ErrInternal(err)

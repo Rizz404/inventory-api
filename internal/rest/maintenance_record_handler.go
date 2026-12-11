@@ -1,8 +1,6 @@
 package rest
 
 import (
-	"strconv"
-
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/utils"
@@ -21,6 +19,7 @@ func NewMaintenanceRecordHandler(app fiber.Router, s maintenance_record.Maintena
 	records := app.Group("/maintenance/records")
 	records.Post("/export/list",
 		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
 		handler.ExportMaintenanceRecordList,
 	)
 	records.Post("/",
@@ -33,12 +32,12 @@ func NewMaintenanceRecordHandler(app fiber.Router, s maintenance_record.Maintena
 		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
 		handler.BulkCreateMaintenanceRecords,
 	)
-	records.Get("/", handler.GetMaintenanceRecordsPaginated)
-	records.Get("/cursor", handler.GetMaintenanceRecordsCursor)
-	records.Get("/count", handler.CountMaintenanceRecords)
-	records.Get("/check/:id", handler.CheckMaintenanceRecordExists)
-	records.Get("/statistics", handler.GetMaintenanceRecordStatistics)
-	records.Get("/:id", handler.GetMaintenanceRecordById)
+	records.Get("/", middleware.AuthMiddleware(), handler.GetMaintenanceRecordsPaginated)
+	records.Get("/cursor", middleware.AuthMiddleware(), handler.GetMaintenanceRecordsCursor)
+	records.Get("/count", middleware.AuthMiddleware(), handler.CountMaintenanceRecords)
+	records.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckMaintenanceRecordExists)
+	records.Get("/statistics", middleware.AuthMiddleware(), handler.GetMaintenanceRecordStatistics)
+	records.Get("/:id", middleware.AuthMiddleware(), handler.GetMaintenanceRecordById)
 	records.Patch("/:id",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
@@ -185,8 +184,8 @@ func (h *MaintenanceRecordHandler) GetMaintenanceRecordsPaginated(c *fiber.Ctx) 
 	if err != nil {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	langCode := web.GetLanguageFromContext(c)
@@ -202,7 +201,7 @@ func (h *MaintenanceRecordHandler) GetMaintenanceRecordsCursor(c *fiber.Ctx) err
 	if err != nil {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 

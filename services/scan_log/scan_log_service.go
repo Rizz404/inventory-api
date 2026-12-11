@@ -2,6 +2,7 @@ package scan_log
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
@@ -61,15 +62,33 @@ func NewService(r Repository) ScanLogService {
 	}
 }
 
+// * normalizeScanResult maps client values case-insensitively (e.g. "Invalid Id") to the DB enum
+func normalizeScanResult(r domain.ScanResultType) (domain.ScanResultType, error) {
+	for _, v := range []domain.ScanResultType{domain.ScanResultSuccess, domain.ScanResultInvalidID, domain.ScanResultAssetNotFound} {
+		if strings.EqualFold(strings.TrimSpace(string(r)), string(v)) {
+			return v, nil
+		}
+	}
+	return "", domain.ErrBadRequest("scanResult must be one of: Success, Invalid ID, Asset Not Found")
+}
+
 // *===========================MUTATION===========================*
 func (s *Service) CreateScanLog(ctx context.Context, payload *domain.CreateScanLogPayload, scannedBy string) (domain.ScanLogResponse, error) {
+	scanResult, err := normalizeScanResult(payload.ScanResult)
+	if err != nil {
+		return domain.ScanLogResponse{}, err
+	}
+
 	// * Prepare domain scan log
 	newScanLog := domain.ScanLog{
-		AssetID:       payload.AssetID,
-		ScannedValue:  payload.ScannedValue,
-		ScanMethod:    payload.ScanMethod,
-		ScannedBy:     scannedBy,
-		ScanTimestamp: time.Now().UTC(),
+		AssetID:         payload.AssetID,
+		ScannedValue:    payload.ScannedValue,
+		ScanMethod:      payload.ScanMethod,
+		ScannedBy:       scannedBy,
+		ScanTimestamp:   time.Now().UTC(),
+		ScanLocationLat: payload.ScanLocationLat,
+		ScanLocationLng: payload.ScanLocationLng,
+		ScanResult:      scanResult,
 	}
 
 	createdScanLog, err := s.Repo.CreateScanLog(ctx, &newScanLog)
@@ -89,6 +108,10 @@ func (s *Service) BulkCreateScanLogs(ctx context.Context, payload *domain.BulkCr
 	// * Build domain scan logs
 	scanLogs := make([]domain.ScanLog, len(payload.ScanLogs))
 	for i, item := range payload.ScanLogs {
+		scanResult, err := normalizeScanResult(item.ScanResult)
+		if err != nil {
+			return domain.BulkCreateScanLogsResponse{}, err
+		}
 		scanLogs[i] = domain.ScanLog{
 			AssetID:         item.AssetID,
 			ScannedValue:    item.ScannedValue,
@@ -97,7 +120,7 @@ func (s *Service) BulkCreateScanLogs(ctx context.Context, payload *domain.BulkCr
 			ScanTimestamp:   time.Now().UTC(),
 			ScanLocationLat: item.ScanLocationLat,
 			ScanLocationLng: item.ScanLocationLng,
-			ScanResult:      item.ScanResult,
+			ScanResult:      scanResult,
 		}
 	}
 

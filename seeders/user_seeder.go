@@ -2,8 +2,11 @@ package seeders
 
 import (
 	"context"
+	crand "crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"math/rand"
+	"os"
 	"strings"
 	"time"
 
@@ -48,12 +51,34 @@ func (us *UserSeeder) Seed(ctx context.Context, count int) error {
 	return nil
 }
 
+// adminCredentials reads SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD; generates a random password when unset
+func adminCredentials() (email, password string, generated bool, err error) {
+	email = os.Getenv("SEED_ADMIN_EMAIL")
+	if email == "" {
+		email = "admin@gmail.com"
+	}
+	password = os.Getenv("SEED_ADMIN_PASSWORD")
+	if password != "" {
+		return email, password, false, nil
+	}
+	b := make([]byte, 18)
+	if _, err := crand.Read(b); err != nil {
+		return "", "", false, err
+	}
+	return email, base64.RawURLEncoding.EncodeToString(b), true, nil
+}
+
 // createAdminUser creates a default admin user
 func (us *UserSeeder) createAdminUser(ctx context.Context) error {
+	email, password, generated, err := adminCredentials()
+	if err != nil {
+		return err
+	}
+
 	adminPayload := &domain.CreateUserPayload{
 		Name:          "admin",
-		Email:         "admin@gmail.com",
-		Password:      "admin123",
+		Email:         email,
+		Password:      password,
 		FullName:      "System Administrator",
 		Role:          domain.RoleAdmin,
 		EmployeeID:    nil,
@@ -63,13 +88,17 @@ func (us *UserSeeder) createAdminUser(ctx context.Context) error {
 		PhoneNumber:   utils.StringPtr("+6281234567890"),
 	}
 
-	_, err := us.userService.CreateUser(ctx, adminPayload, nil)
+	_, err = us.userService.CreateUser(ctx, adminPayload, nil)
 	if err != nil {
 		// If user already exists, that's fine
 		return nil
 	}
 
-	fmt.Println("   ✅ Admin user created (admin@inventory.com / admin123456)")
+	if generated {
+		fmt.Printf("   ✅ Admin user created (%s / %s) - generated password, shown only once\n", email, password)
+	} else {
+		fmt.Printf("   ✅ Admin user created (%s / password from SEED_ADMIN_PASSWORD)\n", email)
+	}
 	return nil
 }
 

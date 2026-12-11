@@ -3,6 +3,7 @@ package asset
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/notification/messages"
@@ -18,8 +19,8 @@ type CronService struct {
 
 // NewCronService creates a new cron service instance
 func NewCronService(assetRepo Repository, notificationService NotificationService) *CronService {
-	// Create cron instance with seconds field support
-	c := cron.New(cron.WithSeconds())
+	// Create cron instance with seconds field support; cron v3 does not recover job panics by default
+	c := cron.New(cron.WithSeconds(), cron.WithChain(cron.Recover(cron.PrintfLogger(log.Default()))))
 
 	return &CronService{
 		cron:                c,
@@ -66,8 +67,12 @@ func (cs *CronService) checkWarrantyExpiring() {
 		return
 	}
 
-	// Send notification to each asset's assigned user
+	// Send notification to each asset's assigned user only on reminder days to avoid daily duplicates
+	today := time.Now().UTC()
 	for _, asset := range assets {
+		if asset.WarrantyEnd == nil || !isReminderDay(today, *asset.WarrantyEnd, 30, 7, 1) {
+			continue
+		}
 		if asset.AssignedTo != nil && *asset.AssignedTo != "" {
 			cs.sendWarrantyExpiringNotification(ctx, &asset)
 		}
@@ -96,6 +101,18 @@ func (cs *CronService) checkExpiredWarranties() {
 	}
 
 	log.Printf("Expired warranty check completed. Found %d assets with expired warranties", len(assets))
+}
+
+// isReminderDay reports whether the whole UTC days from today until due equals one of offsets
+func isReminderDay(today, due time.Time, offsets ...int) bool {
+	t, d := today.UTC(), due.UTC()
+	days := int(time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC).Sub(time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)).Hours() / 24)
+	for _, o := range offsets {
+		if days == o {
+			return true
+		}
+	}
+	return false
 }
 
 // sendWarrantyExpiringNotification sends notification for warranty expiring soon

@@ -70,13 +70,7 @@ func (r *IssueReportRepository) applyIssueReportSorts(db *gorm.DB, sort *domain.
 
 	// Map camelCase sort field to snake_case database column
 	columnName := mapper.MapIssueReportSortFieldToColumn(sort.Field)
-	orderClause := columnName
-
-	order := "DESC"
-	if sort.Order == domain.SortOrderAsc {
-		order = "ASC"
-	}
-	return db.Order(fmt.Sprintf("%s %s", orderClause, order))
+	return db.Order(fmt.Sprintf("%s %s", columnName, sortDirection(sort.Order)))
 }
 
 // *===========================MUTATION===========================*
@@ -88,6 +82,7 @@ func (r *IssueReportRepository) CreateIssueReport(ctx context.Context, payload *
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -143,6 +138,7 @@ func (r *IssueReportRepository) BulkCreateIssueReports(ctx context.Context, repo
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -195,6 +191,7 @@ func (r *IssueReportRepository) UpdateIssueReport(ctx context.Context, issueRepo
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -202,6 +199,9 @@ func (r *IssueReportRepository) UpdateIssueReport(ctx context.Context, issueRepo
 	var currentReport model.IssueReport
 	if err := tx.First(&currentReport, "id = ?", issueReportId).Error; err != nil {
 		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.IssueReport{}, domain.ErrNotFound("issue report")
+		}
 		return domain.IssueReport{}, domain.ErrInternal(err)
 	}
 
@@ -210,12 +210,19 @@ func (r *IssueReportRepository) UpdateIssueReport(ctx context.Context, issueRepo
 
 	// Handle resolved_date based on status change
 	if payload.Status != nil {
-		if *payload.Status == domain.IssueStatusResolved {
-			// If changing to resolved, set resolved_date
-			now := time.Now().UTC()
-			updates["resolved_date"] = &now
-		} else if currentReport.Status == domain.IssueStatusResolved && *payload.Status != domain.IssueStatusResolved {
-			// If changing from resolved to something else, clear resolved_date and resolved_by
+		wasResolved := currentReport.Status == domain.IssueStatusResolved || currentReport.Status == domain.IssueStatusClosed
+		switch *payload.Status {
+		case domain.IssueStatusResolved:
+			// Only stamp when entering Resolved; Resolved/Closed keep their original resolution
+			if !wasResolved {
+				now := time.Now().UTC()
+				updates["resolved_date"] = &now
+			} else {
+				// * Keep the original resolver together with the original resolved_date
+				delete(updates, "resolved_by")
+			}
+		case domain.IssueStatusOpen, domain.IssueStatusInProgress:
+			// Reopen clears the resolution
 			updates["resolved_date"] = nil
 			updates["resolved_by"] = nil
 		}
@@ -245,6 +252,10 @@ func (r *IssueReportRepository) UpdateIssueReport(ctx context.Context, issueRepo
 
 				// If no rows affected, create new translation
 				if result.RowsAffected == 0 {
+					if translationPayload.Title == nil {
+						tx.Rollback()
+						return domain.IssueReport{}, domain.ErrBadRequest("title is required for new translation " + translationPayload.LangCode)
+					}
 					newTranslation := model.IssueReportTranslation{
 						LangCode:        translationPayload.LangCode,
 						Title:           *translationPayload.Title,
@@ -280,6 +291,7 @@ func (r *IssueReportRepository) DeleteIssueReport(ctx context.Context, issueRepo
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -290,9 +302,12 @@ func (r *IssueReportRepository) DeleteIssueReport(ctx context.Context, issueRepo
 	}
 
 	// Delete issue report
-	if err := tx.Delete(&model.IssueReport{}, "id = ?", issueReportId).Error; err != nil {
+	if res := tx.Delete(&model.IssueReport{}, "id = ?", issueReportId); res.Error != nil {
 		tx.Rollback()
-		return domain.ErrInternal(err)
+		return domain.ErrInternal(res.Error)
+	} else if res.RowsAffected == 0 {
+		tx.Rollback()
+		return domain.ErrNotFound("issue report")
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -336,6 +351,7 @@ func (r *IssueReportRepository) BulkDeleteIssueReports(ctx context.Context, repo
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -435,20 +451,26 @@ func (r *IssueReportRepository) GetIssueReportsCursor(ctx context.Context, param
 	// Apply filters
 	db = r.applyIssueReportFilters(db, params.Filters)
 
-	// Apply sorting - for cursor pagination, we need consistent ordering by ID
+	// Apply sorting - keyset order: sort expr NULLS LAST, then ID DESC (ULID = newer = larger)
+	sortExpr, dir := "", ""
 	if params.Sort != nil && params.Sort.Field != "" {
-		db = r.applyIssueReportSorts(db, params.Sort)
-		// Always add secondary sort by ID DESC for consistency (ULID = newer = larger)
-		db = db.Order("id DESC")
-	} else {
-		// Default to ID DESC for cursor pagination (newest first)
-		db = db.Order("id DESC")
+		sortExpr, dir = "issue_reports."+mapper.MapIssueReportSortFieldToColumn(params.Sort.Field), sortDirection(params.Sort.Order)
+		db = db.Order(sortExpr + " " + dir + " NULLS LAST")
 	}
+	db = db.Order("issue_reports.id DESC")
 
 	// Apply cursor-based pagination
 	if params.Pagination != nil {
 		if params.Pagination.Cursor != "" {
-			db = db.Where("id < ?", params.Pagination.Cursor)
+			var found bool
+			var err error
+			db, found, err = applyCursor(db, r.db.WithContext(ctx), "issue_reports", "issue_reports.id", sortExpr, dir, params.Pagination.Cursor)
+			if err != nil {
+				return nil, domain.ErrInternal(err)
+			}
+			if !found {
+				return []domain.IssueReport{}, nil
+			}
 		}
 		if params.Pagination.Limit > 0 {
 			db = db.Limit(params.Pagination.Limit)
@@ -672,12 +694,15 @@ func (r *IssueReportRepository) GetIssueReportStatistics(ctx context.Context) (d
 	stats.Summary.MostCommonType = mostCommonType
 
 	// Calculate average resolution time
-	var avgResolutionDays float64
+	var avgResolutionDays *float64
 	if err := r.db.WithContext(ctx).Model(&model.IssueReport{}).
-		Select("AVG(EXTRACT(DAY FROM (resolved_date - reported_date))) as avg_days").
+		Select("AVG(EXTRACT(EPOCH FROM (resolved_date - reported_date)) / 86400.0)::float8 as avg_days").
 		Where("resolved_date IS NOT NULL").
-		Row().Scan(&avgResolutionDays); err == nil {
-		stats.Summary.AverageResolutionTime = avgResolutionDays
+		Row().Scan(&avgResolutionDays); err != nil {
+		return domain.IssueReportStatistics{}, domain.ErrInternal(err)
+	}
+	if avgResolutionDays != nil {
+		stats.Summary.AverageResolutionTime = *avgResolutionDays
 	}
 
 	// Get earliest and latest creation dates
@@ -738,9 +763,12 @@ func (r *IssueReportRepository) GetIssueReportsForExport(ctx context.Context, pa
 	// Apply sorting
 	db = r.applyIssueReportSorts(db, params.Sort)
 
-	// No pagination for export - get all matching issue reports
-	if err := db.Find(&issueReports).Error; err != nil {
+	// Export is capped at MaxExportRows; one extra row detects overflow
+	if err := db.Limit(MaxExportRows + 1).Find(&issueReports).Error; err != nil {
 		return nil, domain.ErrInternal(err)
+	}
+	if err := checkExportRows(len(issueReports)); err != nil {
+		return nil, err
 	}
 
 	// Convert to domain issue reports
@@ -760,6 +788,7 @@ func (r *IssueReportRepository) AddIssueReportTranslations(ctx context.Context, 
 	defer func() {
 		if r := recover(); r != nil {
 			tx.Rollback()
+			panic(r)
 		}
 	}()
 
@@ -781,7 +810,7 @@ func (r *IssueReportRepository) AddIssueReportTranslations(ctx context.Context, 
 
 		var count int64
 		er := tx.Model(&model.IssueReportTranslation{}).
-			Where("issue_report_id = ? AND lang_code = ?", issueReportId, translation.LangCode).
+			Where("report_id = ? AND lang_code = ?", issueReportId, translation.LangCode).
 			Count(&count).Error
 		if er != nil {
 			tx.Rollback()

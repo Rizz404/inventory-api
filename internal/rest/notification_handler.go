@@ -37,20 +37,24 @@ func NewNotificationHandler(app fiber.Router, s notification.NotificationService
 	)
 
 	notifications.Get("/",
-		middleware.OptionalAuth(), // Optional auth to filter by user
+		middleware.AuthMiddleware(),
 		handler.GetNotificationsPaginated,
 	)
-	notifications.Get("/statistics", handler.GetNotificationStatistics)
+	notifications.Get("/statistics",
+		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
+		handler.GetNotificationStatistics,
+	)
 	notifications.Get("/cursor",
-		middleware.OptionalAuth(), // Optional auth to filter by user
+		middleware.AuthMiddleware(),
 		handler.GetNotificationsCursor,
 	)
 	notifications.Get("/count",
-		middleware.OptionalAuth(), // Optional auth to filter by user
+		middleware.AuthMiddleware(),
 		handler.CountNotifications,
 	)
-	notifications.Get("/check/:id", handler.CheckNotificationExists)
-	notifications.Get("/:id", handler.GetNotificationById)
+	notifications.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckNotificationExists)
+	notifications.Get("/:id", middleware.AuthMiddleware(), handler.GetNotificationById)
 
 	// * Mark operations (batch update)
 	notifications.Patch("/mark-read",
@@ -77,6 +81,20 @@ func NewNotificationHandler(app fiber.Router, s notification.NotificationService
 		middleware.AuthorizeRole(domain.RoleAdmin),
 		handler.BulkDeleteNotifications,
 	)
+}
+
+func scopeNotificationsToCaller(c *fiber.Ctx, params *domain.NotificationParams) {
+	userID, ok := web.GetUserIDFromContext(c)
+	if !ok {
+		return
+	}
+	if params.Filters == nil {
+		params.Filters = &domain.NotificationFilterOptions{}
+	}
+	if role, _ := c.Locals("role").(domain.UserRole); role == domain.RoleAdmin && params.Filters.UserID != nil {
+		return
+	}
+	params.Filters.UserID = &userID
 }
 
 func (h *NotificationHandler) parseNotificationFiltersAndSort(c *fiber.Ctx) (domain.NotificationParams, error) {
@@ -266,17 +284,11 @@ func (h *NotificationHandler) GetNotificationsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	// If user is authenticated, automatically filter by their notifications unless explicitly filtering by userId
-	if userID := c.Locals("userID"); userID != nil && c.Query("userId") == "" {
-		if userIDStr, ok := userID.(string); ok {
-			if params.Filters != nil {
-				params.Filters.UserID = &userIDStr
-			}
-		}
-	}
+	// * Non-admins only ever see their own notifications, whatever userId they pass
+	scopeNotificationsToCaller(c, &params)
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	// * Get language from headers
@@ -296,16 +308,10 @@ func (h *NotificationHandler) GetNotificationsCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	// If user is authenticated, automatically filter by their notifications unless explicitly filtering by userId
-	if userID := c.Locals("userID"); userID != nil && c.Query("userId") == "" {
-		if userIDStr, ok := userID.(string); ok {
-			if params.Filters != nil {
-				params.Filters.UserID = &userIDStr
-			}
-		}
-	}
+	// * Non-admins only ever see their own notifications, whatever userId they pass
+	scopeNotificationsToCaller(c, &params)
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 
@@ -340,6 +346,12 @@ func (h *NotificationHandler) GetNotificationById(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
+	// * Hide other users' notifications behind a 404 so IDs can't be probed
+	userID, _ := web.GetUserIDFromContext(c)
+	if role, _ := c.Locals("role").(domain.UserRole); role != domain.RoleAdmin && notification.UserID != userID {
+		return web.HandleError(c, domain.ErrNotFoundWithKey(utils.ErrNotificationNotFoundKey))
+	}
+
 	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationRetrievedKey, notification)
 }
 
@@ -354,6 +366,13 @@ func (h *NotificationHandler) CheckNotificationExists(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
+	// * Other users' notifications report as non-existent, consistent with GET /:id
+	if role, _ := c.Locals("role").(domain.UserRole); exists && role != domain.RoleAdmin {
+		notification, err := h.Service.GetNotificationById(c.Context(), id, web.GetLanguageFromContext(c))
+		userID, _ := web.GetUserIDFromContext(c)
+		exists = err == nil && notification.UserID == userID
+	}
+
 	return web.Success(c, fiber.StatusOK, utils.SuccessNotificationExistenceCheckedKey, map[string]bool{"exists": exists})
 }
 
@@ -363,14 +382,8 @@ func (h *NotificationHandler) CountNotifications(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	// If user is authenticated, automatically filter by their notifications unless explicitly filtering by userId
-	if userID := c.Locals("userID"); userID != nil && c.Query("userId") == "" {
-		if userIDStr, ok := userID.(string); ok {
-			if params.Filters != nil {
-				params.Filters.UserID = &userIDStr
-			}
-		}
-	}
+	// * Non-admins only ever see their own notifications, whatever userId they pass
+	scopeNotificationsToCaller(c, &params)
 
 	count, err := h.Service.CountNotifications(c.Context(), params)
 	if err != nil {

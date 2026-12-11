@@ -3,6 +3,7 @@ package cloudinary
 import (
 	"context"
 	"fmt"
+	"log"
 	"mime/multipart"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,7 @@ type UploadResult struct {
 	Width        int    `json:"width"`
 	Height       int    `json:"height"`
 	OriginalName string `json:"originalName"`
+	Index        int    `json:"index"` // * Position of the source file in the multi-upload input
 }
 
 type MultiUploadResult struct {
@@ -48,6 +50,7 @@ type MultiUploadResult struct {
 type UploadError struct {
 	FileName string `json:"fileName"`
 	Error    string `json:"error"`
+	Index    int    `json:"index"` // * Position of the source file in the multi-upload input
 }
 
 // NewClient creates a new Cloudinary client
@@ -114,7 +117,13 @@ func (c *Client) UploadSingleFile(ctx context.Context, file *multipart.FileHeade
 	// Upload to Cloudinary
 	result, err := c.cld.Upload.Upload(ctx, src, uploadParams)
 	if err != nil {
-		return nil, fmt.Errorf("failed to upload file to cloudinary: %w", err)
+		// * Raw transport errors include the API URL; log them instead of returning them to users
+		log.Printf("cloudinary upload failed for %s: %v", file.Filename, err)
+		return nil, fmt.Errorf("failed to upload file to cloudinary")
+	}
+	// * The SDK returns API errors (e.g. invalid image) in the result body, not as err
+	if result.Error.Message != "" {
+		return nil, fmt.Errorf("failed to upload file to cloudinary: %s", result.Error.Message)
 	}
 
 	return &UploadResult{
@@ -148,16 +157,18 @@ func (c *Client) UploadMultipleFiles(ctx context.Context, files []*multipart.Fil
 	}
 
 	// Upload each file with the base config
-	for _, file := range files {
+	for i, file := range files {
 		uploadResult, err := c.UploadSingleFile(ctx, file, baseConfig)
 		if err != nil {
 			result.Failed = append(result.Failed, UploadError{
 				FileName: file.Filename,
 				Error:    err.Error(),
+				Index:    i,
 			})
 			continue
 		}
 
+		uploadResult.Index = i
 		result.Results = append(result.Results, *uploadResult)
 	}
 
@@ -201,10 +212,12 @@ func (c *Client) UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*
 			result.Failed = append(result.Failed, UploadError{
 				FileName: file.Filename,
 				Error:    err.Error(),
+				Index:    i,
 			})
 			continue
 		}
 
+		uploadResult.Index = i
 		result.Results = append(result.Results, *uploadResult)
 	}
 
@@ -218,11 +231,14 @@ func (c *Client) UploadMultipleFilesWithPublicIDs(ctx context.Context, files []*
 
 // DeleteFile deletes a file from Cloudinary by public ID
 func (c *Client) DeleteFile(ctx context.Context, publicID string) error {
-	_, err := c.cld.Upload.Destroy(ctx, uploader.DestroyParams{
+	result, err := c.cld.Upload.Destroy(ctx, uploader.DestroyParams{
 		PublicID: publicID,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to delete file from cloudinary: %w", err)
+	}
+	if result.Error.Message != "" {
+		return fmt.Errorf("failed to delete file from cloudinary: %s", result.Error.Message)
 	}
 
 	return nil

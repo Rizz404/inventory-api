@@ -287,6 +287,11 @@ func (s *Service) GetNotificationStatistics(ctx context.Context) (domain.Notific
 
 // sendFCMNotification sends push notification via FCM to the user
 func (s *Service) sendFCMNotification(ctx context.Context, notification *domain.Notification) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("sendFCMNotification panic: %v", r)
+		}
+	}()
 	// * Skip if FCM client is not initialized
 	if s.FCMClient == nil {
 		log.Printf("FCM client not initialized, skipping FCM notification for notification ID: %s", notification.ID)

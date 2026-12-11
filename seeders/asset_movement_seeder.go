@@ -46,7 +46,7 @@ func (ams *AssetMovementSeeder) Seed(ctx context.Context, count int, assetIDs []
 
 		movementPayload := ams.generateAssetMovementPayload(assetIDs, locationIDs, userIDs)
 
-		_, err := ams.assetMovementService.CreateAssetMovement(ctx, movementPayload, "en-US")
+		_, err := ams.assetMovementService.CreateAssetMovement(ctx, movementPayload, userIDs[rand.Intn(len(userIDs))])
 		if err != nil {
 			fmt.Printf("   ⚠️ Failed to create asset movement %d: %v\n", i+1, err)
 			continue

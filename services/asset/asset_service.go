@@ -49,10 +49,10 @@ type Repository interface {
 	GetAvailableAssetImages(ctx context.Context, limit int, cursor string) ([]domain.Image, error)
 	AttachImagesToAsset(ctx context.Context, assetID string, imageIDs []string, displayOrders []int, primaryIndex int) ([]domain.AssetImage, error)
 	GetAssetImages(ctx context.Context, assetID string) ([]domain.AssetImage, error)
-	DetachImageFromAsset(ctx context.Context, assetImageID string) error
+	DetachImageFromAsset(ctx context.Context, assetImageID string) (string, error)
 	DetachAllImagesFromAsset(ctx context.Context, assetID string) error
 	UpdateAssetImagePrimary(ctx context.Context, assetID string, assetImageID string) error
-	DeleteUnusedImages(ctx context.Context) error
+	DeleteUnusedImagesByIDs(ctx context.Context, imageIDs []string) ([]domain.Image, error)
 }
 
 // * AssetService interface defines the contract for asset business operations
@@ -159,6 +159,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 
 	// * Handle data matrix image upload if file is provided
 	var dataMatrixImageURL string = ""
+	uploadedPublicID := ""
 	if dataMatrixImageFile != nil {
 		// Upload file to Cloudinary if client is available
 		if s.CloudinaryClient != nil {
@@ -176,6 +177,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 				return domain.AssetResponse{}, domain.ErrBadRequest(errorMsg)
 			}
 			dataMatrixImageURL = uploadResult.SecureURL
+			uploadedPublicID = uploadResult.PublicID
 		} else {
 			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
 		}
@@ -220,6 +222,7 @@ func (s *Service) CreateAsset(ctx context.Context, payload *domain.CreateAssetPa
 
 	createdAsset, err := s.Repo.CreateAsset(ctx, &newAsset)
 	if err != nil {
+		s.deleteCloudinaryFileBestEffort(uploadedPublicID)
 		// * Repository already handles error translation, so return directly
 		return domain.AssetResponse{}, err
 	}
@@ -404,6 +407,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 
 	// * Handle data matrix image update
 	var shouldDeleteOldImage bool
+	uploadedPublicID := ""
 	// Extract old public ID from URL if exists
 	oldImagePublicID := ""
 	if existingAsset.DataMatrixImageUrl != "" && strings.Contains(existingAsset.DataMatrixImageUrl, "sigma-asset/datamatrix/") {
@@ -445,6 +449,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 
 			// Set new data matrix image URL in payload
 			payload.DataMatrixImageUrl = &uploadResult.SecureURL
+			uploadedPublicID = uploadResult.PublicID
 			shouldDeleteOldImage = true
 		} else {
 			return domain.AssetResponse{}, domain.ErrBadRequestWithKey(utils.ErrCloudinaryConfigKey)
@@ -462,6 +467,7 @@ func (s *Service) UpdateAsset(ctx context.Context, assetId string, payload *doma
 	// * Update asset and convert to AssetResponse using mapper
 	updatedAsset, err := s.Repo.UpdateAsset(ctx, assetId, payload)
 	if err != nil {
+		s.deleteCloudinaryFileBestEffort(uploadedPublicID)
 		return domain.AssetResponse{}, err
 	}
 
@@ -487,21 +493,15 @@ func (s *Service) DeleteAsset(ctx context.Context, assetId string) error {
 		return err
 	}
 
-	// * Delete data matrix image from Cloudinary if exists
-	if asset.DataMatrixImageUrl != "" && s.CloudinaryClient != nil {
-		publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
-		if publicID != "" {
-			if err := s.CloudinaryClient.DeleteFile(ctx, publicID); err != nil {
-				log.Printf("Warning: Failed to delete data matrix image from Cloudinary for asset %s: %v", assetId, err)
-				// * Continue with asset deletion even if Cloudinary deletion fails
-			}
-		}
-	}
-
-	// * Delete asset from database
+	// * Delete asset from database first so a failed delete does not leave the asset without its image
 	err = s.Repo.DeleteAsset(ctx, assetId)
 	if err != nil {
 		return err
+	}
+
+	// * Delete data matrix image from Cloudinary if exists
+	if asset.DataMatrixImageUrl != "" {
+		s.deleteCloudinaryFileBestEffort(cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl))
 	}
 	return nil
 }
@@ -513,8 +513,8 @@ func (s *Service) BulkDeleteAssets(ctx context.Context, payload *domain.BulkDele
 	}
 
 	// * Get assets data to retrieve data matrix image URLs before deletion
+	publicIDByAsset := map[string]string{}
 	if s.CloudinaryClient != nil {
-		publicIDsToDelete := []string{}
 		for _, assetId := range payload.IDS {
 			asset, err := s.Repo.GetAssetById(ctx, assetId)
 			if err != nil {
@@ -524,8 +524,24 @@ func (s *Service) BulkDeleteAssets(ctx context.Context, payload *domain.BulkDele
 			if asset.DataMatrixImageUrl != "" {
 				publicID := cloudinary.ExtractPublicIDFromURL(asset.DataMatrixImageUrl)
 				if publicID != "" {
-					publicIDsToDelete = append(publicIDsToDelete, publicID)
+					publicIDByAsset[assetId] = publicID
 				}
+			}
+		}
+	}
+
+	// * Perform bulk delete operation
+	result, err := s.Repo.BulkDeleteAssets(ctx, payload.IDS)
+	if err != nil {
+		return domain.BulkDeleteAssetsResponse{}, err
+	}
+
+	// * Delete data matrix images only for assets actually deleted from the database
+	if s.CloudinaryClient != nil {
+		publicIDsToDelete := []string{}
+		for _, deletedId := range result.DeletedIDS {
+			if publicID, ok := publicIDByAsset[deletedId]; ok {
+				publicIDsToDelete = append(publicIDsToDelete, publicID)
 			}
 		}
 
@@ -539,14 +555,8 @@ func (s *Service) BulkDeleteAssets(ctx context.Context, payload *domain.BulkDele
 				log.Printf("Warning: Failed to delete %d data matrix images from Cloudinary: %v", len(failedIDs), failedIDs)
 			}
 			log.Printf("Successfully deleted %d data matrix images from Cloudinary", deletedCount)
-			// * Continue with asset deletion even if some Cloudinary deletions fail
+			// * Cloudinary deletion failures do not fail the request
 		}
-	}
-
-	// * Perform bulk delete operation
-	result, err := s.Repo.BulkDeleteAssets(ctx, payload.IDS)
-	if err != nil {
-		return domain.BulkDeleteAssetsResponse{}, err
 	}
 
 	// * Convert to response
@@ -782,24 +792,19 @@ func (s *Service) UploadBulkDataMatrixImages(ctx context.Context, assetTags []st
 		log.Printf("Upload failed for file '%s': %s", failure.FileName, failure.Error)
 	}
 
-	// Extract URLs from successful uploads using index-based mapping
-	// Since uploads are sequential, Results array order matches files array order
+	// Map each successful upload back to its source file index; failed files keep an empty URL
 	urls := make([]string, len(files))
 	uploadedCount := len(uploadResult.Results)
 
-	// Map results by index (most reliable method)
-	for i, result := range uploadResult.Results {
-		if i < len(urls) {
-			urls[i] = result.SecureURL
-			log.Printf("SUCCESS: Mapped file[%d] '%s' (tag: %s) to URL: %s", i, files[i].Filename, assetTags[i], result.SecureURL)
-		}
+	for _, result := range uploadResult.Results {
+		i := result.Index
+		urls[i] = result.SecureURL
+		log.Printf("SUCCESS: Mapped file[%d] '%s' (tag: %s) to URL: %s", i, files[i].Filename, assetTags[i], result.SecureURL)
 	}
 
 	// Check for any failed uploads and log them
-	if len(uploadResult.Failed) > 0 {
-		for i, failure := range uploadResult.Failed {
-			log.Printf("FAILED: File[%d] '%s' upload failed: %s", i, failure.FileName, failure.Error)
-		}
+	for _, failure := range uploadResult.Failed {
+		log.Printf("FAILED: File[%d] '%s' upload failed: %s", failure.Index, failure.FileName, failure.Error)
 	}
 
 	// Return error if all uploads failed
@@ -991,7 +996,7 @@ func (s *Service) UploadTemplateImages(ctx context.Context, files []*multipart.F
 	// Upload all files to Cloudinary (auto-generated publicIDs for reusability)
 	uploadResult, err := s.CloudinaryClient.UploadMultipleFiles(ctx, files, uploadConfig)
 	if err != nil {
-		return domain.UploadTemplateImagesResponse{}, domain.ErrInternalWithMessage(fmt.Sprintf("failed to upload template images: %v", err))
+		return domain.UploadTemplateImagesResponse{}, domain.ErrInternal(err)
 	}
 
 	log.Printf("Cloudinary upload completed: %d succeeded, %d failed", len(uploadResult.Results), len(uploadResult.Failed))
@@ -1075,7 +1080,7 @@ func (s *Service) attachImageUrlsToAsset(ctx context.Context, assetID string, im
 	// Attach images to asset (first image is primary)
 	_, err := s.Repo.AttachImagesToAsset(ctx, assetID, imageIDs, displayOrders, 0)
 	if err != nil {
-		return domain.ErrInternalWithMessage(fmt.Sprintf("failed to attach images to asset: %v", err))
+		return err
 	}
 
 	return nil
@@ -1137,8 +1142,9 @@ func (s *Service) UploadBulkAssetImages(ctx context.Context, assetIds []string, 
 		}
 	}
 
-	// Get upload config
+	// Get upload config; one file per asset, so allow as many files as the request limit
 	uploadConfig := cloudinary.GetAssetImageUploadConfig()
+	uploadConfig.MaxFiles = 100
 
 	// Upload all files to Cloudinary
 	uploadResult, err := s.CloudinaryClient.UploadMultipleFiles(ctx, files, uploadConfig)
@@ -1151,8 +1157,9 @@ func (s *Service) UploadBulkAssetImages(ctx context.Context, assetIds []string, 
 	results := make([]domain.AssetImageUploadResult, len(assetIds))
 	successCount := 0
 
-	// Process successful uploads
-	for i, result := range uploadResult.Results {
+	// Process successful uploads, mapped back to their source file by index
+	for _, result := range uploadResult.Results {
+		i := result.Index
 		assetID := assetIds[i]
 
 		// Check if image already exists (deduplication)
@@ -1166,10 +1173,11 @@ func (s *Service) UploadBulkAssetImages(ctx context.Context, assetIds []string, 
 			// Create new image record
 			newImage, err := s.Repo.CreateImage(ctx, result.SecureURL, &result.PublicID)
 			if err != nil {
+				log.Printf("Failed to create image record for asset %s: %v", assetID, err)
 				results[i] = domain.AssetImageUploadResult{
 					AssetID: assetID,
 					Success: false,
-					Error:   fmt.Sprintf("failed to create image record: %v", err),
+					Error:   "failed to create image record",
 				}
 				continue
 			}
@@ -1180,10 +1188,11 @@ func (s *Service) UploadBulkAssetImages(ctx context.Context, assetIds []string, 
 		// Attach image to asset (as non-primary by default to avoid conflict)
 		_, err = s.Repo.AttachImagesToAsset(ctx, assetID, []string{imageID}, []int{0}, -1)
 		if err != nil {
+			log.Printf("Failed to attach image to asset %s: %v", assetID, err)
 			results[i] = domain.AssetImageUploadResult{
 				AssetID: assetID,
 				Success: false,
-				Error:   fmt.Sprintf("failed to attach image: %v", err),
+				Error:   "failed to attach image",
 			}
 			continue
 		}
@@ -1198,21 +1207,10 @@ func (s *Service) UploadBulkAssetImages(ctx context.Context, assetIds []string, 
 
 	// Process failed uploads
 	for _, failure := range uploadResult.Failed {
-		// Find corresponding assetID by index
-		idx := -1
-		for i, file := range files {
-			if file.Filename == failure.FileName {
-				idx = i
-				break
-			}
-		}
-
-		if idx >= 0 && idx < len(assetIds) {
-			results[idx] = domain.AssetImageUploadResult{
-				AssetID: assetIds[idx],
-				Success: false,
-				Error:   failure.Error,
-			}
+		results[failure.Index] = domain.AssetImageUploadResult{
+			AssetID: assetIds[failure.Index],
+			Success: false,
+			Error:   failure.Error,
 		}
 	}
 
@@ -1235,26 +1233,32 @@ func (s *Service) DeleteBulkAssetImages(ctx context.Context, payload *domain.Del
 
 	deletedCount := 0
 	failedIDs := []string{}
+	detachedImageIDs := []string{}
 
 	// Delete each asset_image junction record
 	for _, assetImageID := range payload.AssetImageIDs {
-		err := s.Repo.DetachImageFromAsset(ctx, assetImageID)
+		imageID, err := s.Repo.DetachImageFromAsset(ctx, assetImageID)
 		if err != nil {
 			log.Printf("Failed to detach asset image %s: %v", assetImageID, err)
 			failedIDs = append(failedIDs, assetImageID)
 			continue
 		}
+		detachedImageIDs = append(detachedImageIDs, imageID)
 		deletedCount++
 	}
 
-	// Clean up orphaned images (images no longer attached to any asset)
+	// * Only clean up images this request detached; other unattached images (bulk-create templates) are kept
 	orphanedCleaned := 0
-	if err := s.Repo.DeleteUnusedImages(ctx); err != nil {
+	deletedImages, err := s.Repo.DeleteUnusedImagesByIDs(ctx, detachedImageIDs)
+	if err != nil {
 		log.Printf("Warning: Failed to clean up orphaned images: %v", err)
 	} else {
-		// Note: We don't have a count of deleted orphaned images from the query
-		// This is just a cleanup operation
-		log.Printf("✓ Cleaned up orphaned images")
+		orphanedCleaned = len(deletedImages)
+		for _, img := range deletedImages {
+			if img.PublicID != nil {
+				s.deleteCloudinaryFileBestEffort(*img.PublicID)
+			}
+		}
 	}
 
 	return domain.DeleteBulkAssetImagesResponse{
@@ -1265,8 +1269,27 @@ func (s *Service) DeleteBulkAssetImages(ctx context.Context, payload *domain.Del
 	}, nil
 }
 
+func recoverPanic(name string) {
+	if r := recover(); r != nil {
+		log.Printf("%s panic: %v", name, r)
+	}
+}
+
+// deleteCloudinaryFileBestEffort removes an uploaded file whose DB write failed or whose owner was deleted; errors are only logged
+func (s *Service) deleteCloudinaryFileBestEffort(publicID string) {
+	if publicID == "" || s.CloudinaryClient == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := s.CloudinaryClient.DeleteFile(ctx, publicID); err != nil {
+		log.Printf("Warning: Failed to delete Cloudinary file %s: %v", publicID, err)
+	}
+}
+
 // sendUpdateNotifications sends all relevant notifications when asset is updated
 func (s *Service) sendUpdateNotifications(ctx context.Context, oldAsset, newAsset *domain.Asset, payload *domain.UpdateAssetPayload) {
+	defer recoverPanic("sendUpdateNotifications")
 	// Skip if notification service is not available
 	if s.NotificationService == nil {
 		return
@@ -1299,6 +1322,7 @@ func (s *Service) sendUpdateNotifications(ctx context.Context, oldAsset, newAsse
 
 // sendAssetAssignmentNotification sends notification when asset is assigned to a user
 func (s *Service) sendAssetAssignmentNotification(ctx context.Context, asset *domain.Asset, userId string, isNewAsset bool) {
+	defer recoverPanic("sendAssetAssignmentNotification")
 	// Skip if notification service is not available
 	if s.NotificationService == nil {
 		log.Printf("Notification service not available, skipping asset assignment notification for asset ID: %s, user ID: %s", asset.ID, userId)
@@ -1550,6 +1574,7 @@ func (s *Service) sendHighValueAssetNotification(ctx context.Context, asset *dom
 
 // sendHighValueAssetNotificationToAdmins sends notification for high-value asset creation to all admin users
 func (s *Service) sendHighValueAssetNotificationToAdmins(ctx context.Context, asset *domain.Asset) {
+	defer recoverPanic("sendHighValueAssetNotificationToAdmins")
 	if s.NotificationService == nil {
 		log.Printf("Notification service not available, skipping high-value asset notification for asset ID: %s", asset.ID)
 		return
