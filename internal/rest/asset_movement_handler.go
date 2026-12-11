@@ -1,7 +1,6 @@
 package rest
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/Rizz404/inventory-api/domain"
@@ -37,13 +36,13 @@ func NewAssetMovementHandler(app fiber.Router, s asset_movement.AssetMovementSer
 		handler.BulkCreateAssetMovements,
 	)
 
-	movements.Get("/", handler.GetAssetMovementsPaginated)
-	movements.Get("/statistics", handler.GetAssetMovementStatistics)
-	movements.Get("/cursor", handler.GetAssetMovementsCursor)
-	movements.Get("/count", handler.CountAssetMovements)
-	movements.Get("/check/:id", handler.CheckAssetMovementExists)
-	movements.Get("/asset/:assetId", handler.GetAssetMovementsByAssetId)
-	movements.Get("/:id", handler.GetAssetMovementById)
+	movements.Get("/", middleware.AuthMiddleware(), handler.GetAssetMovementsPaginated)
+	movements.Get("/statistics", middleware.AuthMiddleware(), handler.GetAssetMovementStatistics)
+	movements.Get("/cursor", middleware.AuthMiddleware(), handler.GetAssetMovementsCursor)
+	movements.Get("/count", middleware.AuthMiddleware(), handler.CountAssetMovements)
+	movements.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckAssetMovementExists)
+	movements.Get("/asset/:assetId", middleware.AuthMiddleware(), handler.GetAssetMovementsByAssetId)
+	movements.Get("/:id", middleware.AuthMiddleware(), handler.GetAssetMovementById)
 	movements.Patch("/:id",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
@@ -236,8 +235,8 @@ func (h *AssetMovementHandler) GetAssetMovementsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	// * Get language from headers
@@ -257,7 +256,7 @@ func (h *AssetMovementHandler) GetAssetMovementsCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 
@@ -306,8 +305,8 @@ func (h *AssetMovementHandler) GetAssetMovementsByAssetId(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	// * Get language from headers

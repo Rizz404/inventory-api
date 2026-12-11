@@ -38,14 +38,14 @@ func NewCategoryHandler(app fiber.Router, s category.CategoryService) {
 		handler.BulkCreateCategories,
 	)
 
-	categories.Get("/", handler.GetCategoriesPaginated)
-	categories.Get("/statistics", handler.GetCategoryStatistics)
-	categories.Get("/cursor", handler.GetCategoriesCursor)
-	categories.Get("/count", handler.CountCategories)
-	categories.Get("/code/:code", handler.GetCategoryByCode)
-	categories.Get("/check/code/:code", handler.CheckCategoryCodeExists)
-	categories.Get("/check/:id", handler.CheckCategoryExists)
-	categories.Get("/:id", handler.GetCategoryById)
+	categories.Get("/", middleware.AuthMiddleware(), handler.GetCategoriesPaginated)
+	categories.Get("/statistics", middleware.AuthMiddleware(), handler.GetCategoryStatistics)
+	categories.Get("/cursor", middleware.AuthMiddleware(), handler.GetCategoriesCursor)
+	categories.Get("/count", middleware.AuthMiddleware(), handler.CountCategories)
+	categories.Get("/code/:code", middleware.AuthMiddleware(), handler.GetCategoryByCode)
+	categories.Get("/check/code/:code", middleware.AuthMiddleware(), handler.CheckCategoryCodeExists)
+	categories.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckCategoryExists)
+	categories.Get("/:id", middleware.AuthMiddleware(), handler.GetCategoryById)
 	categories.Patch("/:id",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin),
@@ -133,6 +133,9 @@ func (h *CategoryHandler) CreateCategory(c *fiber.Ctx) error {
 		// Try to get image file (optional)
 		file, err := c.FormFile("image")
 		if err == nil {
+			if validationErr := web.ValidateImageFile(file, "image", 10); validationErr != nil {
+				return web.HandleError(c, domain.ErrBadRequest(web.FormatFileValidationError(validationErr)))
+			}
 			imageFile = file
 		} else if err.Error() != "there is no uploaded file associated with the given key" {
 			// Only return error if it's not "file not found" error
@@ -175,6 +178,9 @@ func (h *CategoryHandler) UpdateCategory(c *fiber.Ctx) error {
 		// Try to get image file (optional)
 		file, err := c.FormFile("image")
 		if err == nil {
+			if validationErr := web.ValidateImageFile(file, "image", 10); validationErr != nil {
+				return web.HandleError(c, domain.ErrBadRequest(web.FormatFileValidationError(validationErr)))
+			}
 			imageFile = file
 		} else if err.Error() != "there is no uploaded file associated with the given key" {
 			// Only return error if it's not "file not found" error
@@ -234,8 +240,8 @@ func (h *CategoryHandler) GetCategoriesPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	// * Get language from headers
@@ -255,7 +261,7 @@ func (h *CategoryHandler) GetCategoriesCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 

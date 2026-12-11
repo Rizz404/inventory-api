@@ -1,8 +1,6 @@
 package rest
 
 import (
-	"strconv"
-
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/rest/middleware"
 	"github.com/Rizz404/inventory-api/internal/utils"
@@ -36,14 +34,14 @@ func NewLocationHandler(app fiber.Router, s location.LocationService) {
 		handler.BulkCreateLocations,
 	)
 
-	locations.Get("/", handler.GetLocationsPaginated)
-	locations.Get("/statistics", handler.GetLocationStatistics)
-	locations.Get("/cursor", handler.GetLocationsCursor)
-	locations.Get("/count", handler.CountLocations)
-	locations.Get("/code/:code", handler.GetLocationByCode)
-	locations.Get("/check/code/:code", handler.CheckLocationCodeExists)
-	locations.Get("/check/:id", handler.CheckLocationExists)
-	locations.Get("/:id", handler.GetLocationById)
+	locations.Get("/", middleware.AuthMiddleware(), handler.GetLocationsPaginated)
+	locations.Get("/statistics", middleware.AuthMiddleware(), handler.GetLocationStatistics)
+	locations.Get("/cursor", middleware.AuthMiddleware(), handler.GetLocationsCursor)
+	locations.Get("/count", middleware.AuthMiddleware(), handler.CountLocations)
+	locations.Get("/code/:code", middleware.AuthMiddleware(), handler.GetLocationByCode)
+	locations.Get("/check/code/:code", middleware.AuthMiddleware(), handler.CheckLocationCodeExists)
+	locations.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckLocationExists)
+	locations.Get("/:id", middleware.AuthMiddleware(), handler.GetLocationById)
 	locations.Patch("/:id",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin),
@@ -175,8 +173,8 @@ func (h *LocationHandler) GetLocationsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	// * Get language from headers
@@ -196,7 +194,7 @@ func (h *LocationHandler) GetLocationsCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 

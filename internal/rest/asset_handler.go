@@ -38,17 +38,17 @@ func NewAssetHandler(app fiber.Router, s asset.AssetService) {
 		handler.BulkCreateAssets,
 	)
 
-	assets.Get("/", handler.GetAssetsPaginated)
-	assets.Get("/statistics", handler.GetAssetStatistics)
-	assets.Get("/cursor", handler.GetAssetsCursor)
-	assets.Get("/count", handler.CountAssets)
-	assets.Get("/tag/:tag", handler.GetAssetByAssetTag)
-	assets.Get("/check/tag/:tag", handler.CheckAssetTagExists)
-	assets.Get("/check/serial/:serial", handler.CheckSerialNumberExists)
-	assets.Get("/check/:id", handler.CheckAssetExists)
-	assets.Post("/generate-tag", handler.GenerateAssetTagSuggestion)
-	assets.Post("/generate-bulk-tags", handler.GenerateBulkAssetTags)
-	assets.Get("/images", handler.GetAvailableAssetImages)
+	assets.Get("/", middleware.AuthMiddleware(), handler.GetAssetsPaginated)
+	assets.Get("/statistics", middleware.AuthMiddleware(), handler.GetAssetStatistics)
+	assets.Get("/cursor", middleware.AuthMiddleware(), handler.GetAssetsCursor)
+	assets.Get("/count", middleware.AuthMiddleware(), handler.CountAssets)
+	assets.Get("/tag/:tag", middleware.AuthMiddleware(), handler.GetAssetByAssetTag)
+	assets.Get("/check/tag/:tag", middleware.AuthMiddleware(), handler.CheckAssetTagExists)
+	assets.Get("/check/serial/:serial", middleware.AuthMiddleware(), handler.CheckSerialNumberExists)
+	assets.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckAssetExists)
+	assets.Post("/generate-tag", middleware.AuthMiddleware(), handler.GenerateAssetTagSuggestion)
+	assets.Post("/generate-bulk-tags", middleware.AuthMiddleware(), handler.GenerateBulkAssetTags)
+	assets.Get("/images", middleware.AuthMiddleware(), handler.GetAvailableAssetImages)
 	assets.Post("/upload/template-images",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
@@ -77,7 +77,7 @@ func NewAssetHandler(app fiber.Router, s asset.AssetService) {
 		handler.DeleteBulkAssetImages,
 	)
 
-	assets.Get("/:id", handler.GetAssetById)
+	assets.Get("/:id", middleware.AuthMiddleware(), handler.GetAssetById)
 	assets.Patch("/:id",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
@@ -310,8 +310,8 @@ func (h *AssetHandler) GetAssetsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	// * Get language from headers
@@ -331,7 +331,7 @@ func (h *AssetHandler) GetAssetsCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 

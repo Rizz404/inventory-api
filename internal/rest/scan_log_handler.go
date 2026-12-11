@@ -28,6 +28,7 @@ func NewScanLogHandler(app fiber.Router, s scan_log.ScanLogService) {
 	// * Create
 	scanLogs.Post("/export/list",
 		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
 		handler.ExportScanLogList,
 	)
 	scanLogs.Post("/",
@@ -39,14 +40,14 @@ func NewScanLogHandler(app fiber.Router, s scan_log.ScanLogService) {
 		handler.BulkCreateScanLogs,
 	)
 
-	scanLogs.Get("/", handler.GetScanLogsPaginated)
-	scanLogs.Get("/statistics", handler.GetScanLogStatistics)
-	scanLogs.Get("/cursor", handler.GetScanLogsCursor)
-	scanLogs.Get("/count", handler.CountScanLogs)
-	scanLogs.Get("/user/:userId", handler.GetScanLogsByUserId)
-	scanLogs.Get("/asset/:assetId", handler.GetScanLogsByAssetId)
-	scanLogs.Get("/check/:id", handler.CheckScanLogExists)
-	scanLogs.Get("/:id", handler.GetScanLogById)
+	scanLogs.Get("/", middleware.AuthMiddleware(), handler.GetScanLogsPaginated)
+	scanLogs.Get("/statistics", middleware.AuthMiddleware(), handler.GetScanLogStatistics)
+	scanLogs.Get("/cursor", middleware.AuthMiddleware(), handler.GetScanLogsCursor)
+	scanLogs.Get("/count", middleware.AuthMiddleware(), handler.CountScanLogs)
+	scanLogs.Get("/user/:userId", middleware.AuthMiddleware(), handler.GetScanLogsByUserId)
+	scanLogs.Get("/asset/:assetId", middleware.AuthMiddleware(), handler.GetScanLogsByAssetId)
+	scanLogs.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckScanLogExists)
+	scanLogs.Get("/:id", middleware.AuthMiddleware(), handler.GetScanLogById)
 	scanLogs.Delete("/:id",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin),
@@ -205,8 +206,8 @@ func (h *ScanLogHandler) GetScanLogsPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	scanLogs, total, err := h.Service.GetScanLogsPaginated(c.Context(), params)
@@ -223,7 +224,7 @@ func (h *ScanLogHandler) GetScanLogsCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 
@@ -267,8 +268,8 @@ func (h *ScanLogHandler) GetScanLogsByAssetId(c *fiber.Ctx) error {
 	}
 
 	// * Apply pagination for asset scan logs
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	scanLogs, err := h.Service.GetScanLogsByAssetId(c.Context(), assetId, params)
@@ -291,8 +292,8 @@ func (h *ScanLogHandler) GetScanLogsByUserId(c *fiber.Ctx) error {
 	}
 
 	// * Apply pagination for user scan logs
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	scanLogs, err := h.Service.GetScanLogsByUserId(c.Context(), userId, params)

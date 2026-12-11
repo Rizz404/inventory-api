@@ -38,27 +38,29 @@ func NewIssueReportHandler(app fiber.Router, s issue_report.IssueReportService) 
 	// * Export
 	issueReports.Post("/export/list",
 		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
 		handler.ExportIssueReportList,
 	)
 
 	issueReports.Get("/",
-		middleware.OptionalAuth(), // Optional auth to filter by reporter
+		middleware.AuthMiddleware(),
 		handler.GetIssueReportsPaginated,
 	)
-	issueReports.Get("/statistics", handler.GetIssueReportStatistics)
+	issueReports.Get("/statistics", middleware.AuthMiddleware(), handler.GetIssueReportStatistics)
 	issueReports.Get("/cursor",
-		middleware.OptionalAuth(), // Optional auth to filter by reporter
+		middleware.AuthMiddleware(),
 		handler.GetIssueReportsCursor,
 	)
 	issueReports.Get("/count",
-		middleware.OptionalAuth(), // Optional auth to filter by reporter
+		middleware.AuthMiddleware(),
 		handler.CountIssueReports,
 	)
-	issueReports.Get("/check/:id", handler.CheckIssueReportExists)
-	issueReports.Get("/:id", handler.GetIssueReportById)
+	issueReports.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckIssueReportExists)
+	issueReports.Get("/:id", middleware.AuthMiddleware(), handler.GetIssueReportById)
 
 	issueReports.Patch("/:id",
 		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
 		handler.UpdateIssueReport,
 	)
 	issueReports.Delete("/:id",
@@ -197,13 +199,15 @@ func (h *IssueReportHandler) UpdateIssueReport(c *fiber.Ctx) error {
 		return web.HandleError(c, err)
 	}
 
-	// * Auto-set resolvedBy if status is being changed to resolved and resolvedBy is not provided
-	if payload.Status != nil && *payload.Status == domain.IssueStatusResolved && payload.ResolvedBy == nil {
+	// * resolvedBy always comes from the token when resolving, so it can't be attributed to someone else
+	if payload.Status != nil && *payload.Status == domain.IssueStatusResolved {
 		userID, ok := web.GetUserIDFromContext(c)
 		if !ok {
 			return web.HandleError(c, domain.ErrBadRequestWithKey(utils.ErrUserIDRequiredKey))
 		}
 		payload.ResolvedBy = &userID
+	} else {
+		payload.ResolvedBy = nil
 	}
 
 	// * Get language from headers
@@ -255,8 +259,8 @@ func (h *IssueReportHandler) GetIssueReportsPaginated(c *fiber.Ctx) error {
 	// If user is authenticated, they can see all reports, but we can add role-based filtering later
 	// For now, we'll let them see all reports if they're authenticated
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	// * Get language from headers
@@ -276,7 +280,7 @@ func (h *IssueReportHandler) GetIssueReportsCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 

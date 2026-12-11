@@ -29,6 +29,7 @@ func NewUserHandler(app fiber.Router, s user.UserService) {
 	// * Create
 	users.Post("/export/list",
 		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin, domain.RoleStaff),
 		handler.ExportUserList,
 	)
 	users.Post("/",
@@ -42,23 +43,35 @@ func NewUserHandler(app fiber.Router, s user.UserService) {
 		handler.BulkCreateUsers,
 	)
 
-	users.Get("/", handler.GetUsersPaginated)
-	users.Get("/statistics", handler.GetUserStatistics)
-	users.Get("/cursor", handler.GetUsersCursor)
-	users.Get("/count", handler.CountUsers)
+	users.Get("/", middleware.AuthMiddleware(), handler.GetUsersPaginated)
+	users.Get("/statistics", middleware.AuthMiddleware(), handler.GetUserStatistics)
+	users.Get("/cursor", middleware.AuthMiddleware(), handler.GetUsersCursor)
+	users.Get("/count", middleware.AuthMiddleware(), handler.CountUsers)
 	users.Get("/profile", middleware.AuthMiddleware(), handler.GetCurrentUser)
 	users.Get("/profile/statistics", middleware.AuthMiddleware(), handler.GetCurrentUserPersonalStatistics)
 	users.Patch("/profile", middleware.AuthMiddleware(), handler.UpdateCurrentUser)
 	users.Patch("/profile/password", middleware.AuthMiddleware(), handler.ChangeCurrentUserPassword)
-	users.Get("/name/:name", handler.GetUserByName)
-	users.Get("/email/:email", handler.GetUserByEmail)
-	users.Get("/check/name/:name", handler.CheckNameExists)
-	users.Get("/check/email/:email", handler.CheckEmailExists)
-	users.Get("/check/:id", handler.CheckUserExists)
-	users.Get("/:id", handler.GetUserById)
-	users.Patch("/:id", handler.UpdateUser)
-	users.Patch("/:id/password", middleware.AuthMiddleware(), handler.ChangePassword)
-	users.Delete("/:id", handler.DeleteUser)
+	users.Get("/name/:name", middleware.AuthMiddleware(), handler.GetUserByName)
+	users.Get("/email/:email", middleware.AuthMiddleware(), handler.GetUserByEmail)
+	users.Get("/check/name/:name", middleware.AuthMiddleware(), handler.CheckNameExists)
+	users.Get("/check/email/:email", middleware.AuthMiddleware(), handler.CheckEmailExists)
+	users.Get("/check/:id", middleware.AuthMiddleware(), handler.CheckUserExists)
+	users.Get("/:id", middleware.AuthMiddleware(), handler.GetUserById)
+	users.Patch("/:id",
+		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin),
+		handler.UpdateUser,
+	)
+	users.Patch("/:id/password",
+		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin),
+		handler.ChangePassword,
+	)
+	users.Delete("/:id",
+		middleware.AuthMiddleware(),
+		middleware.AuthorizeRole(domain.RoleAdmin),
+		handler.DeleteUser,
+	)
 	users.Post("/bulk-delete",
 		middleware.AuthMiddleware(),
 		middleware.AuthorizeRole(domain.RoleAdmin),
@@ -243,6 +256,10 @@ func (h *UserHandler) UpdateCurrentUser(c *fiber.Ctx) error {
 		}
 	}
 
+	// * Role and activation status are admin-only; ignore them on self-service updates
+	payload.Role = nil
+	payload.IsActive = nil
+
 	user, err := h.Service.UpdateUser(c.Context(), id, &payload, avatarFile)
 	if err != nil {
 		return web.HandleError(c, err)
@@ -323,8 +340,8 @@ func (h *UserHandler) GetUsersPaginated(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
-	offset, _ := strconv.Atoi(c.Query("offset", "0"))
+	limit := web.QueryLimit(c, 10)
+	offset := web.QueryOffset(c)
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Offset: offset}
 
 	users, total, err := h.Service.GetUsersPaginated(c.Context(), params)
@@ -341,7 +358,7 @@ func (h *UserHandler) GetUsersCursor(c *fiber.Ctx) error {
 		return web.HandleError(c, domain.ErrBadRequest(err.Error()))
 	}
 
-	limit, _ := strconv.Atoi(c.Query("limit", "10"))
+	limit := web.QueryLimit(c, 10)
 	cursor := c.Query("cursor")
 	params.Pagination = &domain.PaginationOptions{Limit: limit, Cursor: cursor}
 
