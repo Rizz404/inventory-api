@@ -47,6 +47,10 @@ func Validate(s any) error {
 				Tag:   err.Tag(),
 				Value: fmt.Sprintf("%v", err.Value()),
 			}
+			// * Never echo secrets back to the client
+			if strings.Contains(strings.ToLower(err.Field()), "password") {
+				validationError.Value = ""
+			}
 
 			validationError.Message = generateValidationMessage(err)
 			validationErrors = append(validationErrors, validationError)

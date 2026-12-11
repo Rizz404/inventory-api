@@ -8,6 +8,7 @@ import (
 	"github.com/Rizz404/inventory-api/domain"
 	"github.com/Rizz404/inventory-api/internal/utils"
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 type OffsetInfo struct {
@@ -138,6 +139,11 @@ func HandleError(c *fiber.Ctx, err error) error {
 		return Error(c, fiber.StatusBadRequest, message, validationErr.Errors)
 	}
 
+	// * Constraint violations are client errors, not server faults (requires gorm TranslateError)
+	if errors.Is(err, gorm.ErrDuplicatedKey) || errors.Is(err, gorm.ErrForeignKeyViolated) {
+		return Error(c, fiber.StatusConflict, utils.GetLocalizedMessage(utils.ErrConflictKey, langCode), nil)
+	}
+
 	// * Handle domain app errors
 	var appErr *domain.AppError
 	if errors.As(err, &appErr) {
@@ -151,9 +157,13 @@ func HandleError(c *fiber.Ctx, err error) error {
 		return Error(c, appErr.Code, message, nil)
 	}
 
-	// * Handle fiber errors
+	// * Handle fiber errors; 5xx messages may carry runtime internals (e.g. recovered panics)
 	var fiberErr *fiber.Error
 	if errors.As(err, &fiberErr) {
+		if fiberErr.Code >= 500 {
+			log.Printf("error: fiber error: %v", fiberErr.Message)
+			return Error(c, fiberErr.Code, utils.GetLocalizedMessage(utils.ErrInternalKey, langCode), nil)
+		}
 		return Error(c, fiberErr.Code, fiberErr.Message, nil)
 	}
 

@@ -150,7 +150,7 @@ type UpdateUserPayload struct {
 }
 
 type ChangePasswordPayload struct {
-	OldPassword string `json:"oldPassword" form:"oldPassword" validate:"required,min=8" example:"oldpassword123"`
+	OldPassword string `json:"oldPassword" form:"oldPassword" validate:"required" example:"oldpassword123"`
 	NewPassword string `json:"newPassword" form:"newPassword" validate:"required,min=8" example:"newpassword123"`
 }
 

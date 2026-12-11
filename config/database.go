@@ -29,6 +29,7 @@ func InitializeDatabase() *gorm.DB {
 		DSN: DSN,
 	}), &gorm.Config{
 		SkipDefaultTransaction: true,
+		TranslateError:         true,
 		Logger:                 newLogger,
 		NowFunc: func() time.Time {
 			return time.Now().UTC()
