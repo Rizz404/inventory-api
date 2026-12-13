@@ -65,7 +65,6 @@ func (s *Service) exportUserListToPDF(users []domain.UserListResponse, langCode 
 	workDir := exportResourceDir()
 	fontRegularPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Regular.ttf")
 	fontBoldPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Bold.ttf")
-	logoPath := filepath.Join(workDir, "assets", "images", "fts-logo.png")
 
 	pdf := gopdf.GoPdf{}
 	pdf.Start(gopdf.Config{
@@ -101,25 +100,13 @@ func (s *Service) exportUserListToPDF(users []domain.UserListResponse, langCode 
 	contentWidth := pageWidth - (marginLeft * 2)
 
 	currentY := marginTop
-	if _, err := os.Stat(logoPath); err == nil {
-		rect := &gopdf.Rect{W: 60, H: 60}
-		pdf.Image(logoPath, marginLeft, currentY-10, rect)
+	pdf.SetFont("noto-bold", "", 16)
+	titleWidth, _ := pdf.MeasureTextWidth(reportTitle)
+	pdf.SetX((pageWidth - titleWidth) / 2)
+	pdf.SetY(currentY)
+	pdf.Cell(nil, reportTitle)
 
-		pdf.SetFont("noto-bold", "", 16)
-		pdf.SetX(marginLeft + 70)
-		pdf.SetY(currentY + 15)
-		pdf.Cell(nil, reportTitle)
-
-		currentY += 50
-	} else {
-		pdf.SetFont("noto-bold", "", 16)
-		titleWidth, _ := pdf.MeasureTextWidth(reportTitle)
-		pdf.SetX((pageWidth - titleWidth) / 2)
-		pdf.SetY(currentY)
-		pdf.Cell(nil, reportTitle)
-
-		currentY += 30
-	}
+	currentY += 30
 
 	pdf.SetFont("noto-regular", "", 10)
 	dateText := fmt.Sprintf("%s: %s", generatedOnText, time.Now().Format("2006-01-02 15:04:05"))
