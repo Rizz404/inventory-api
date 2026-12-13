@@ -64,11 +64,10 @@ func (s *Service) ExportAssetMovementList(ctx context.Context, payload domain.Ex
 
 // exportAssetMovementListToPDF generates PDF file for asset movement list using gopdf
 func (s *Service) exportAssetMovementListToPDF(movements []domain.AssetMovementResponse, langCode string) ([]byte, error) {
-	// Get absolute path for fonts and logo
+	// Get absolute path for fonts
 	workDir := exportResourceDir()
 	fontRegularPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Regular.ttf")
 	fontBoldPath := filepath.Join(workDir, "assets", "fonts", "NotoSansJP-Bold.ttf")
-	logoPath := filepath.Join(workDir, "assets", "images", "fts-logo.png")
 
 	// Initialize gopdf
 	pdf := gopdf.GoPdf{}
@@ -109,27 +108,14 @@ func (s *Service) exportAssetMovementListToPDF(movements []domain.AssetMovementR
 	pageHeight := 595.0
 	contentWidth := pageWidth - (marginLeft * 2)
 
-	// Add company logo if exists
 	currentY := marginTop
-	if _, err := os.Stat(logoPath); err == nil {
-		rect := &gopdf.Rect{W: 60, H: 60}
-		pdf.Image(logoPath, marginLeft, currentY-10, rect)
+	pdf.SetFont("noto-bold", "", 16)
+	titleWidth, _ := pdf.MeasureTextWidth(reportTitle)
+	pdf.SetX((pageWidth - titleWidth) / 2)
+	pdf.SetY(currentY)
+	pdf.Cell(nil, reportTitle)
 
-		pdf.SetFont("noto-bold", "", 16)
-		pdf.SetX(marginLeft + 70)
-		pdf.SetY(currentY + 15)
-		pdf.Cell(nil, reportTitle)
-
-		currentY += 50
-	} else {
-		pdf.SetFont("noto-bold", "", 16)
-		titleWidth, _ := pdf.MeasureTextWidth(reportTitle)
-		pdf.SetX((pageWidth - titleWidth) / 2)
-		pdf.SetY(currentY)
-		pdf.Cell(nil, reportTitle)
-
-		currentY += 30
-	}
+	currentY += 30
 
 	// Subtitle with date
 	pdf.SetFont("noto-regular", "", 10)

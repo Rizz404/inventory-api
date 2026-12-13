@@ -3,7 +3,7 @@
 ## 1. ALUR LOGIN (Semua Role)
 
 ### Tampilan Mobile:
-- **Splash Screen**: Logo PT Fujiyama Technology Solution.
+- **Splash Screen**: Wordmark aplikasi.
 - **Login Screen**:
   - Input field untuk name.
   - Input field untuk password.
@@ -110,7 +110,7 @@
    - Tap tombol "+" untuk menambah user baru.
    - Form input diisi:
      - `name`: "budi.staff"
-     - `email`: "budi@fujiyama.co.id"
+     - `email`: "budi@example.com"
      - `password`: (akan di-hash)
      - `full_name`: "Budi Santoso"
      - `role`: "Staff"
