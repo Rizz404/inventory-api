@@ -20,14 +20,14 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: Rizz404/platform-workflows/.github/workflows/pr-plan.yaml@447ee8cc2b0adb60ab79f4eebdaf94ed36b281b1 # v0.8.1
+    uses: Rizz404/platform-workflows/.github/workflows/pr-plan.yaml@4c5795c4bcbe34bddd3390ca26895c87e2763bad # v0.8.2
     with:
       force-full: true
       fast-paths: '["README\.md","docs/[^/]+\.md"]'
 
   backend:
     name: Backend
-    uses: Rizz404/platform-workflows/.github/workflows/ci-go.yaml@447ee8cc2b0adb60ab79f4eebdaf94ed36b281b1 # v0.8.1
+    uses: Rizz404/platform-workflows/.github/workflows/ci-go.yaml@4c5795c4bcbe34bddd3390ca26895c87e2763bad # v0.8.2
     with:
       go-version: "1.27.5"
       working-directory: .
@@ -36,7 +36,7 @@ jobs:
     name: Source Security
     permissions:
       contents: read
-    uses: Rizz404/platform-workflows/.github/workflows/source-security.yaml@447ee8cc2b0adb60ab79f4eebdaf94ed36b281b1 # v0.8.1
+    uses: Rizz404/platform-workflows/.github/workflows/source-security.yaml@4c5795c4bcbe34bddd3390ca26895c87e2763bad # v0.8.2
 
   container:
     name: Container
@@ -49,7 +49,7 @@ jobs:
       contents: read
       attestations: write
       id-token: write
-    uses: Rizz404/platform-workflows/.github/workflows/container-release.yaml@447ee8cc2b0adb60ab79f4eebdaf94ed36b281b1 # v0.8.1
+    uses: Rizz404/platform-workflows/.github/workflows/container-release.yaml@4c5795c4bcbe34bddd3390ca26895c87e2763bad # v0.8.2
     with:
       image-name: docker.io/rizz404/inventory-api
       context: .
@@ -67,7 +67,7 @@ jobs:
     needs: [plan, backend, source-security, container]
     if: ${{ always() }}
     permissions: {}
-    uses: Rizz404/platform-workflows/.github/workflows/ci-gate.yaml@447ee8cc2b0adb60ab79f4eebdaf94ed36b281b1 # v0.8.1
+    uses: Rizz404/platform-workflows/.github/workflows/ci-gate.yaml@4c5795c4bcbe34bddd3390ca26895c87e2763bad # v0.8.2
     with:
       language-results: '["${{ needs.backend.result }}"]'
       security-result: ${{ needs.source-security.result }}
@@ -89,7 +89,7 @@ jobs:
       actions: read
       attestations: read
       id-token: write
-    uses: Rizz404/platform-workflows/.github/workflows/delivery.yaml@447ee8cc2b0adb60ab79f4eebdaf94ed36b281b1 # v0.8.1
+    uses: Rizz404/platform-workflows/.github/workflows/delivery.yaml@4c5795c4bcbe34bddd3390ca26895c87e2763bad # v0.8.2
     with:
       policy: automatic
       metadata: ${{ needs.container.outputs.metadata }}
