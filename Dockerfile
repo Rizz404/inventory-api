@@ -10,9 +10,13 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
   go mod download && go mod verify
 
+# goose v3.30.2 pins a vulnerable golang.org/x/net; drop the override once a goose release requires v0.64.0 or later.
 RUN --mount=type=cache,target=/go/pkg/mod \
   --mount=type=cache,target=/root/.cache/go-build \
-  GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.30.2
+  mkdir /goose && cd /goose \
+  && go mod init goose-build \
+  && go get github.com/pressly/goose/v3/cmd/goose@v3.30.2 golang.org/x/net@v0.64.0 \
+  && go build -o /out/goose github.com/pressly/goose/v3/cmd/goose
 
 COPY . .
 
@@ -29,8 +33,7 @@ FROM docker.io/library/alpine:3.24@sha256:0f49f331d9212aff11b932863be4eb01cdf962
 
 WORKDIR /app
 
-RUN apk upgrade --no-cache \
-  && apk add --no-cache ca-certificates tzdata curl \
+RUN apk add --no-cache ca-certificates tzdata curl \
   && addgroup -S app \
   && adduser -S -D -h /home/app -G app app \
   && mkdir -p /home/app \
@@ -41,6 +44,9 @@ COPY --from=build /out/main /app/main
 COPY --from=build /out/seeder /app/seeder
 COPY --from=build /app/db/migrations /app/db/migrations
 COPY --from=build /app/assets /app/assets
+
+# Runs after the app files so application changes also refresh a stale cached upgrade.
+RUN apk upgrade --no-cache
 
 RUN chmod 0555 /app/main /app/seeder /usr/local/bin/goose \
   && chmod -R a+rX,go-w /app/db/migrations /app/assets
