@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   CGO_ENABLED=0 GOOS=linux go build -trimpath -tags netgo -ldflags="-s -w" -o /out/seeder ./cmd/seed/main.go
 
 # ---- Runtime stage ----
-FROM docker.io/library/alpine:3.24@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b AS runtime
+FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 
 WORKDIR /app
 
