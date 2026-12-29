@@ -48,10 +48,10 @@ jobs:
 
   container:
     name: Container
-    needs: [plan, backend, source-security]
+    # Runs beside the tests to save time; delivery still waits for all of them through the test gate.
+    needs: plan
     if: >-
-      ${{ !cancelled() && needs.backend.result == 'success' && needs.source-security.result == 'success' &&
-          needs.plan.result == 'success' &&
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.app-changed != 'false' &&
           (github.event_name != 'pull_request' || needs.plan.outputs.container-required == 'true') }}
     permissions:
       contents: read
