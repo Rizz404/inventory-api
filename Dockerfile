@@ -1,27 +1,14 @@
 # ---- Build stage ----
-FROM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS modules
+FROM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 
 WORKDIR /app
 
-ENV GOTOOLCHAIN=local \
-  CGO_ENABLED=0 \
-  GOOS=linux
+ENV GOTOOLCHAIN=local
 
 COPY go.mod go.sum ./
 
-# Modules and compiled dependencies stay in layers: CI runners keep the layer cache but not cache mounts.
-RUN go mod download && go mod verify
-
-# Lists the packages the application imports. The next stage is rebuilt only when this list or go.mod changes.
-FROM modules AS imports
-
-COPY . .
-
-RUN go list -deps -f '{{if .Module}}{{if .Module.Main}}{{join .Imports "\n"}}{{end}}{{end}}' ./app ./cmd/seed \
-  | grep -v "^$(go list -m)" | sort -u > /imports.txt \
-  && test -s /imports.txt
-
-FROM modules AS build
+RUN --mount=type=cache,target=/go/pkg/mod \
+  go mod download && go mod verify
 
 # goose v3.30.2 pins a vulnerable golang.org/x/net; drop the override once a goose release requires v0.64.0 or later.
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -31,16 +18,15 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   && go get github.com/pressly/goose/v3/cmd/goose@v3.30.2 golang.org/x/net@v0.64.0 \
   && go build -o /out/goose github.com/pressly/goose/v3/cmd/goose
 
-COPY --from=imports /imports.txt /imports.txt
-
-# Same flags as the application builds below, otherwise the results are not reused.
-RUN xargs go build -trimpath -tags netgo < /imports.txt
-
 COPY . .
 
-RUN go build -trimpath -tags netgo -ldflags="-s -w" -o /out/main ./app/main.go
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  CGO_ENABLED=0 GOOS=linux go build -trimpath -tags netgo -ldflags="-s -w" -o /out/main ./app/main.go
 
-RUN go build -trimpath -tags netgo -ldflags="-s -w" -o /out/seeder ./cmd/seed/main.go
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  CGO_ENABLED=0 GOOS=linux go build -trimpath -tags netgo -ldflags="-s -w" -o /out/seeder ./cmd/seed/main.go
 
 # ---- Runtime stage ----
 FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
