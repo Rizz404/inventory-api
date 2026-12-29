@@ -16,6 +16,19 @@ The same checks then run once on `main`, and staging and production still wait f
 
 The image is built beside the tests, so Docker Hub can hold an image whose tests failed. It is never deployed.
 
+## Flash release
+
+The shortest path, for a change you are completely sure of. Label the pull request, then merge it without waiting:
+
+```sh
+gh pr edit <number> --add-label flash
+gh pr merge <number> --merge --admin
+```
+
+It skips the smoke test and staging and goes straight to production. The image scan runs beside the deployment: if it fails, the release is already live, so fix it or run **Rollback production**. The Go tests, the secret scan, the database backup, and the health check on the server still run. If the new version is unhealthy, the server restores the previous image, but production can be down for a few minutes.
+
+The normal path is used instead when the change touches a migration, schema, or SQL file, when an earlier change has not reached production, or when the run is a re-run. Staging keeps its old version until the next normal release.
+
 ## Forcing a release
 
 **Re-run all jobs** on the newest `main` run releases it anyway. To turn skipping off, set `force-full: true` in `.github/workflows/ci.yaml`.
