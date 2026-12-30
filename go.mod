@@ -17,7 +17,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/signintech/gopdf v0.40.0
+	github.com/signintech/gopdf v0.41.0
 	github.com/swaggo/swag v1.16.6
 	github.com/wneessen/go-mail v0.8.2
 	github.com/xuri/excelize/v2 v2.11.1
